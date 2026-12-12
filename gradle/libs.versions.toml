@@ -53,7 +53,7 @@ kover = "0.9.9"
 
 # Kakao SDK
 kakaoMap = "2.11.9"
-kakaoSdk = "2.20.6"
+kakaoSdk = "2.26.0"
 
 # Microsoft Clarity
 clarity = "3.8.3"
