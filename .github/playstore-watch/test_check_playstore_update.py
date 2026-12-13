@@ -8,30 +8,41 @@ SPEC = importlib.util.spec_from_file_location("playstore_watch", SCRIPT_PATH)
 playstore_watch = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(playstore_watch)
 
+PUBLISHED = "RELEASE_LIFECYCLE_STATE_PUBLISHED"
+IN_REVIEW = "RELEASE_LIFECYCLE_STATE_IN_REVIEW"
+
 
 class PlayStoreWatchTest(unittest.TestCase):
-    def test_finds_target_release_by_version_code(self) -> None:
+    def test_picks_newest_published_release_above_last_notified(self) -> None:
         releases = [
-            {
-                "track": "production",
-                "activeArtifacts": [{"versionCode": 5}],
-                "releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_PUBLISHED",
-            },
-            {
-                "track": "production",
-                "activeArtifacts": [{"versionCode": "6"}],
-                "releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_IN_REVIEW",
-            },
+            {"activeArtifacts": [{"versionCode": 28}], "releaseLifecycleState": PUBLISHED},
+            {"activeArtifacts": [{"versionCode": "29"}], "releaseLifecycleState": PUBLISHED},
         ]
 
-        release = playstore_watch.find_target_release(releases, 6)
+        version_code, _ = playstore_watch.find_latest_unnotified_release(releases, 27)
 
-        self.assertEqual("RELEASE_LIFECYCLE_STATE_IN_REVIEW", release["releaseLifecycleState"])
+        self.assertEqual(29, version_code)
 
-    def test_returns_none_when_target_is_not_on_production_track(self) -> None:
-        releases = [{"activeArtifacts": [{"versionCode": 5}]}]
+    def test_finds_previous_release_published_after_version_bump(self) -> None:
+        # develop은 이미 29인데 28이 뒤늦게 게시된 경우에도 28을 알린다
+        releases = [
+            {"activeArtifacts": [{"versionCode": 28}], "releaseLifecycleState": PUBLISHED},
+            {"activeArtifacts": [{"versionCode": 29}], "releaseLifecycleState": IN_REVIEW},
+        ]
 
-        self.assertIsNone(playstore_watch.find_target_release(releases, 6))
+        version_code, _ = playstore_watch.find_latest_unnotified_release(releases, 27)
+
+        self.assertEqual(28, version_code)
+
+    def test_ignores_releases_not_yet_published(self) -> None:
+        releases = [{"activeArtifacts": [{"versionCode": 29}], "releaseLifecycleState": IN_REVIEW}]
+
+        self.assertIsNone(playstore_watch.find_latest_unnotified_release(releases, 28))
+
+    def test_ignores_already_notified_release(self) -> None:
+        releases = [{"activeArtifacts": [{"versionCode": 28}], "releaseLifecycleState": PUBLISHED}]
+
+        self.assertIsNone(playstore_watch.find_latest_unnotified_release(releases, 28))
 
     def test_notification_names_target_version_and_track(self) -> None:
         message = playstore_watch.build_notification(6, {"track": "production"})
