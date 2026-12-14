@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from pathlib import Path
 from typing import Optional
 
@@ -10,7 +9,6 @@ PACKAGE_NAME = "com.dororong.rodi"
 TRACK_NAME = "production"
 STORE_URL = f"https://play.google.com/store/apps/details?id={PACKAGE_NAME}"
 STATE_FILE = Path(__file__).parent / "playstore-state.json"
-BUILD_FILE = Path("app/build.gradle.kts")
 PUBLISHED_STATE = "RELEASE_LIFECYCLE_STATE_PUBLISHED"
 PLAY_SCOPE = "https://www.googleapis.com/auth/androidpublisher"
 
@@ -21,13 +19,6 @@ def load_state() -> dict:
 
 def save_state(state: dict) -> None:
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n")
-
-
-def read_target_version_code() -> int:
-    match = re.search(r"versionCode\s*=\s*(\d+)", BUILD_FILE.read_text())
-    if not match:
-        raise RuntimeError(f"versionCode not found in {BUILD_FILE}")
-    return int(match.group(1))
 
 
 def fetch_production_releases(service_account_json: str) -> list[dict]:
@@ -47,16 +38,33 @@ def fetch_production_releases(service_account_json: str) -> list[dict]:
     return response.json().get("releases", [])
 
 
-def find_target_release(releases: list[dict], target_version_code: int) -> Optional[dict]:
+def release_version_code(release: dict) -> Optional[int]:
+    version_codes = [
+        int(artifact["versionCode"])
+        for artifact in release.get("activeArtifacts", [])
+        if "versionCode" in artifact
+    ]
+    return max(version_codes) if version_codes else None
+
+
+def find_latest_unnotified_release(
+    releases: list[dict], last_notified_version_code: int
+) -> Optional[tuple[int, dict]]:
+    """프로덕션 트랙에서 게시 완료된 릴리스 중 아직 알리지 않은 가장 새 버전을 찾는다.
+
+    develop의 versionCode와 무관하게 Play에 실제로 게시된 버전을 기준으로 삼아,
+    이전 버전이 심사 중일 때 다음 버전으로 올려도 이전 버전의 게시 알림이 빠지지 않게 한다.
+    """
+    candidates = []
     for release in releases:
-        version_codes = {
-            int(artifact["versionCode"])
-            for artifact in release.get("activeArtifacts", [])
-            if "versionCode" in artifact
-        }
-        if target_version_code in version_codes:
-            return release
-    return None
+        if release.get("releaseLifecycleState") != PUBLISHED_STATE:
+            continue
+        version_code = release_version_code(release)
+        if version_code is not None and version_code > last_notified_version_code:
+            candidates.append((version_code, release))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda candidate: candidate[0])
 
 
 def build_notification(target_version_code: int, release: dict) -> str:
@@ -80,30 +88,19 @@ def main() -> None:
         raise RuntimeError("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON secret is required")
 
     state = load_state()
-    target_version_code = read_target_version_code()
     last_notified_version_code = state["lastNotifiedVersionCode"]
-
-    print(f"Target versionCode: {target_version_code}")
     print(f"Last notified versionCode: {last_notified_version_code}")
 
-    if target_version_code <= last_notified_version_code:
-        print("No newer release version to monitor")
-        return
-
     releases = fetch_production_releases(service_account_json)
-    target_release = find_target_release(releases, target_version_code)
-    if not target_release:
-        print("Target version is not available on the production track yet")
+    latest = find_latest_unnotified_release(releases, last_notified_version_code)
+    if not latest:
+        print("No newly published production release")
         return
 
-    lifecycle_state = target_release.get("releaseLifecycleState")
-    print(f"Target lifecycle state: {lifecycle_state}")
-    if lifecycle_state != PUBLISHED_STATE:
-        print("Target version is not published yet")
-        return
-
-    notify_discord(build_notification(target_version_code, target_release))
-    state["lastNotifiedVersionCode"] = target_version_code
+    version_code, release = latest
+    print(f"Newly published versionCode: {version_code}")
+    notify_discord(build_notification(version_code, release))
+    state["lastNotifiedVersionCode"] = version_code
     save_state(state)
     print("Discord notification sent")
 
