@@ -1,3 +1,7 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import com.google.gms.googleservices.GoogleServicesPlugin.GoogleServicesPluginConfig
+import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -5,6 +9,8 @@ plugins {
     alias(libs.plugins.aboutlibraries.android)
     alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
     id("dororong.rodi.android.hilt")
     id("dororong.rodi.kover")
 }
@@ -25,6 +31,28 @@ fun Properties.requireNotBlank(key: String, source: String): String =
 
 val kakaoNativeAppKey: String = localProperties.requireNotBlank("KAKAO_NATIVE_APP_KEY", "local.properties")
 val hasLocalReleaseSigning = releaseSigningProperties.isNotEmpty()
+
+// debug와 벤치마크도 운영 패키지명을 쓰므로 설정 파일이 있는 dev·release에만 SDK를 넣는다.
+val crashlyticsBuildTypes = mapOf("dev" to "rodi-dev", "release" to "rodi-prod")
+    .filter { (buildType, expectedProject) ->
+        val config = file("src/$buildType/google-services.json")
+        if (!config.isFile) return@filter false
+
+        val json = JsonSlurper().parse(config) as Map<*, *>
+        val projectInfo = json["project_info"] as? Map<*, *>
+        check(projectInfo?.get("project_id") == expectedProject) {
+            "src/$buildType/google-services.json은 $expectedProject 프로젝트의 설정이어야 합니다."
+        }
+        true
+    }.keys
+
+if (crashlyticsBuildTypes.isNotEmpty()) {
+    pluginManager.apply(libs.plugins.google.services.get().pluginId)
+    pluginManager.apply(libs.plugins.firebase.crashlytics.get().pluginId)
+    extensions.configure<GoogleServicesPluginConfig> {
+        missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
+    }
+}
 
 android {
     namespace = "com.dororong.rodi"
@@ -101,6 +129,19 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
                 buildConfigField("String", "CLARITY_PROJECT_ID", "\"\"")
             }
+            // Baseline Profile 플러그인이 releaseImplementation 의존성도 복사한다.
+            configurations.named("${name}Implementation") {
+                exclude(group = "com.google.firebase", module = "firebase-crashlytics")
+                exclude(group = "com.google.firebase", module = "firebase-bom")
+            }
+        }
+        if (crashlyticsBuildTypes.isNotEmpty()) {
+            configureEach {
+                val uploadMapping = name == "release" && name in crashlyticsBuildTypes
+                configure<CrashlyticsExtension> {
+                    mappingFileUploadEnabled = uploadMapping
+                }
+            }
         }
     }
     buildFeatures {
@@ -133,6 +174,10 @@ dependencies {
     implementation(libs.bundles.hilt.compose)
     implementation(libs.bundles.kakao.navigation)
     implementation(libs.clarity.compose)
+    crashlyticsBuildTypes.forEach { buildType ->
+        add("${buildType}Implementation", platform(libs.firebase.bom))
+        add("${buildType}Implementation", libs.firebase.crashlytics)
+    }
     // AndroidManifest.xml이 이 라이브러리의 AuthCodeHandlerActivity를 직접 참조한다.
     // feature:auth를 통해 transitive로 포함돼 런타임엔 문제없지만, lint의 MissingClass
     // 검사는 app 모듈의 직접 의존성만 보므로 명시적으로 추가한다.
