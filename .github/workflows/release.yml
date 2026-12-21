@@ -69,11 +69,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          mapping_args=(:app:uploadCrashlyticsMappingFileRelease)
-          if [[ "${{ inputs.verify_only }}" == "true" ]]; then
-            mapping_args=(-x :app:uploadCrashlyticsMappingFileRelease)
-          fi
-          ./gradlew test lint assembleRelease bundleRelease "${mapping_args[@]}" \
+          ./gradlew test lint assembleRelease bundleRelease \
+            -x :app:uploadCrashlyticsMappingFileRelease \
             -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -92,6 +89,15 @@ jobs:
 
       - name: APK와 AAB의 운영 Firebase 설정 확인
         run: python3 .github/scripts/verify-release-firebase.py
+
+      - name: 검증된 빌드의 난독화 매핑 전송
+        if: ${{ !inputs.verify_only }}
+        run: |
+          test -s app/build/outputs/mapping/release/mapping.txt
+          # 검증한 APK와 AAB에 대응하는 매핑과 식별자를 다시 생성하지 않는다.
+          ./gradlew :app:uploadCrashlyticsMappingFileRelease \
+            -x :app:minifyReleaseWithR8 \
+            -x :app:injectCrashlyticsMappingFileIdRelease
 
       - name: Upload release artifacts
         if: ${{ !inputs.verify_only }}

@@ -32,7 +32,8 @@ Firebase 콘솔에서 Android 앱의 `google-services.json`을 다시 발급받�
 PR 빌드는 Firebase 설정 없이 실행한다. 릴리스에서는 운영 설정 복원에 실패하거나 서명된 APK와
 AAB에 운영 앱 ID 또는 Crashlytics 등록 정보가 없으면 게시 전에 중단한다.
 배포 전에는 Actions의 Release에서 대상 브랜치를 선택하고 `verify_only`를 켠다.
-이 모드는 난독화 매핑과 산출물 업로드를 생략한다. 실제 태그 빌드는 난독화 매핑을 Firebase에 전송한다.
+이 모드는 난독화 매핑과 산출물 업로드를 생략한다. 일반 릴리스는 서명과 Firebase 검사를 모두 통과한 뒤
+해당 빌드의 난독화 매핑을 Firebase에 전송한다.
 
 ## 버전은 두 곳에 있고 태그와 일치해야 한다
 
