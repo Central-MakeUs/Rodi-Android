@@ -17,6 +17,21 @@ bundleRelease` → `apksigner`/`jarsigner` 서명 검증 → GitHub Release 생�
 
 **정본**: `.github/workflows/release.yml` — 앵커 `softprops/action-gh-release`
 
+### Firebase 설정과 배포 전 검증
+
+Firebase 콘솔에서 Android 앱의 `google-services.json`을 다시 발급받으면 해당 GitHub Actions
+저장소 비밀값도 갱신한다. 파일 전체를 줄바꿈 없이 Base64로 인코딩해 저장한다. 원본은 Git에서 제외한다.
+
+| 작업 | Firebase 프로젝트와 패키지 | 저장소 비밀값 |
+| --- | --- | --- |
+| `develop` 푸시 후 개발 빌드 | `rodi-dev` · `com.dororong.rodi.dev` | `FIREBASE_DEV_GOOGLE_SERVICES_BASE64` |
+| 태그 및 수동 릴리스 빌드 | `rodi-prod` · `com.dororong.rodi` | `FIREBASE_PROD_GOOGLE_SERVICES_BASE64` |
+
+PR 빌드는 Firebase 설정 없이 실행한다. 릴리스에서는 운영 설정 복원에 실패하거나 서명된 APK와
+AAB에 운영 앱 ID 또는 Crashlytics 등록 정보가 없으면 게시 전에 중단한다.
+배포 전에는 Actions의 Release에서 대상 브랜치를 선택하고 `verify_only`를 켠다.
+이 모드는 난독화 매핑과 산출물 업로드를 생략한다. 실제 태그 빌드는 난독화 매핑을 Firebase에 전송한다.
+
 ## 버전은 두 곳에 있고 태그와 일치해야 한다
 
 - `app/build.gradle.kts` — `versionCode`, `versionName`

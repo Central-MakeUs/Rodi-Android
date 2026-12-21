@@ -50,6 +50,12 @@ jobs:
           echo "KAKAO_NATIVE_APP_KEY=${{ secrets.KAKAO_NATIVE_APP_KEY }}" >> local.properties
           echo "KAKAO_REST_API_KEY=${{ secrets.KAKAO_REST_API_KEY }}" >> local.properties
 
+      - name: 개발용 Firebase 설정 복원
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        env:
+          GOOGLE_SERVICES_BASE64: ${{ secrets.FIREBASE_DEV_GOOGLE_SERVICES_BASE64 }}
+        run: bash .github/scripts/restore-firebase.sh dev
+
       - name: Assemble Debug and Dev
         run: ./gradlew assembleDebug :app:assembleDev --stacktrace
 

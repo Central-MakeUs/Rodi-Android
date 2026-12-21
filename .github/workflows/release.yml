@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 서명 빌드만 검증하고 산출물과 난독화 매핑 업로드 생략
+        type: boolean
+        default: false
 
 jobs:
   release:
@@ -30,6 +35,11 @@ jobs:
         run: |
           echo "KAKAO_NATIVE_APP_KEY=${{ secrets.KAKAO_NATIVE_APP_KEY }}" >> local.properties
           echo "KAKAO_REST_API_KEY=${{ secrets.KAKAO_REST_API_KEY }}" >> local.properties
+
+      - name: 운영용 Firebase 설정 복원
+        env:
+          GOOGLE_SERVICES_BASE64: ${{ secrets.FIREBASE_PROD_GOOGLE_SERVICES_BASE64 }}
+        run: bash .github/scripts/restore-firebase.sh release
 
       - name: Decode Keystore
         env:
@@ -59,7 +69,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew test lint assembleRelease bundleRelease \
+          mapping_args=(:app:uploadCrashlyticsMappingFileRelease)
+          if [[ "${{ inputs.verify_only }}" == "true" ]]; then
+            mapping_args=(-x :app:uploadCrashlyticsMappingFileRelease)
+          fi
+          ./gradlew test lint assembleRelease bundleRelease "${mapping_args[@]}" \
             -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -76,7 +90,11 @@ jobs:
             jarsigner -verify "$bundle"
           done
 
+      - name: APK와 AAB의 운영 Firebase 설정 확인
+        run: python3 .github/scripts/verify-release-firebase.py
+
       - name: Upload release artifacts
+        if: ${{ !inputs.verify_only }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rodi-${{ github.ref_name }}
