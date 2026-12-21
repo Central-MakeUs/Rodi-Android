@@ -1,7 +1,9 @@
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 import com.google.gms.googleservices.GoogleServicesPlugin.GoogleServicesPluginConfig
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import com.google.gms.googleservices.GoogleServicesTask
 import groovy.json.JsonSlurper
+import java.nio.file.Files
 import java.util.Properties
 
 plugins {
@@ -33,24 +35,39 @@ val kakaoNativeAppKey: String = localProperties.requireNotBlank("KAKAO_NATIVE_AP
 val hasLocalReleaseSigning = releaseSigningProperties.isNotEmpty()
 
 // debug와 벤치마크도 운영 패키지명을 쓰므로 설정 파일이 있는 dev·release에만 SDK를 넣는다.
-val crashlyticsBuildTypes = mapOf("dev" to "rodi-dev", "release" to "rodi-prod")
-    .filter { (buildType, expectedProject) ->
-        val config = file("src/$buildType/google-services.json")
-        if (!config.isFile) return@filter false
-
-        val json = JsonSlurper().parse(config) as Map<*, *>
-        val projectInfo = json["project_info"] as? Map<*, *>
-        check(projectInfo?.get("project_id") == expectedProject) {
-            "src/$buildType/google-services.json은 $expectedProject 프로젝트의 설정이어야 합니다."
-        }
-        true
-    }.keys
+val firebaseProjects = mapOf("dev" to "rodi-dev", "release" to "rodi-prod")
+val crashlyticsBuildTypes = firebaseProjects.keys.filter { file("src/$it/google-services.json").isFile }
 
 if (crashlyticsBuildTypes.isNotEmpty()) {
     pluginManager.apply(libs.plugins.google.services.get().pluginId)
     pluginManager.apply(libs.plugins.firebase.crashlytics.get().pluginId)
     extensions.configure<GoogleServicesPluginConfig> {
         missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
+    }
+    androidComponents.onVariants { variant ->
+        val buildType = variant.name
+        val taskName = "process${buildType.replaceFirstChar(Char::uppercaseChar)}GoogleServices"
+        tasks.named<GoogleServicesTask>(taskName) {
+            if (buildType !in crashlyticsBuildTypes) {
+                googleServicesJsonFiles.set(emptyList())
+                // IGNORE는 설정이 사라져도 직전 빌드의 앱 ID와 리소스를 지우지 않는다.
+                doFirst {
+                    check(outputDirectory.get().asFile.deleteRecursively())
+                    Files.deleteIfExists(gmpAppId.get().asFile.toPath())
+                }
+                return@named
+            }
+            val config = file("src/$buildType/google-services.json")
+            val expectedProject = firebaseProjects.getValue(buildType)
+            googleServicesJsonFiles.set(listOf(config))
+            doFirst {
+                val json = JsonSlurper().parse(config) as Map<*, *>
+                val projectInfo = json["project_info"] as? Map<*, *>
+                check(projectInfo?.get("project_id") == expectedProject) {
+                    "src/$buildType/google-services.json은 $expectedProject 프로젝트의 설정이어야 합니다."
+                }
+            }
+        }
     }
 }
 

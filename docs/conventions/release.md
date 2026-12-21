@@ -27,6 +27,8 @@ Firebase 콘솔에서 Android 앱의 `google-services.json`을 다시 발급받�
 | `develop` 푸시 후 개발 빌드 | `rodi-dev` · `com.dororong.rodi.dev` | `FIREBASE_DEV_GOOGLE_SERVICES_BASE64` |
 | 태그 및 수동 릴리스 빌드 | `rodi-prod` · `com.dororong.rodi` | `FIREBASE_PROD_GOOGLE_SERVICES_BASE64` |
 
+로컬 설정은 `app/src/dev/google-services.json`과 `app/src/release/google-services.json`에만 둔다.
+모듈 루트의 `app/google-services.json`은 사용하지 않는다.
 PR 빌드는 Firebase 설정 없이 실행한다. 릴리스에서는 운영 설정 복원에 실패하거나 서명된 APK와
 AAB에 운영 앱 ID 또는 Crashlytics 등록 정보가 없으면 게시 전에 중단한다.
 배포 전에는 Actions의 Release에서 대상 브랜치를 선택하고 `verify_only`를 켠다.
