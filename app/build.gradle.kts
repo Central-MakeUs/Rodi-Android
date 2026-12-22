@@ -41,6 +41,12 @@ val crashlyticsBuildTypes = firebaseProjects.keys.filter { file("src/$it/google-
 if (crashlyticsBuildTypes.isNotEmpty()) {
     pluginManager.apply(libs.plugins.google.services.get().pluginId)
     pluginManager.apply(libs.plugins.firebase.crashlytics.get().pluginId)
+    // 로컬 릴리스도 매핑 ID를 생성하되, 전송은 게시 후 별도 작업에서만 실행한다.
+    val canUploadMapping = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" &&
+        providers.environmentVariable("GITHUB_JOB").orNull == "upload_mapping"
+    tasks.matching { it.name == "uploadCrashlyticsMappingFileRelease" }.configureEach {
+        onlyIf("검증된 릴리스의 매핑 전송 작업에서만 허용") { canUploadMapping }
+    }
     extensions.configure<GoogleServicesPluginConfig> {
         missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
     }
