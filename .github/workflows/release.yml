@@ -13,13 +13,13 @@ on:
 
 jobs:
   release:
-    name: Build & Publish Release
+    name: Build Release
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
       artifact_id: ${{ steps.artifacts.outputs.artifact-id }}
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -105,10 +105,26 @@ jobs:
             app/build/outputs/mapping/release/mapping.txt
             app/build/crashlytics/release/mappingFileId.txt
 
+  publish:
+    name: GitHub 릴리스 게시
+    needs: release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.release.outputs.artifact_id }}
+          merge-multiple: true
+          path: app/build
+
       - name: Create GitHub Release
-        if: github.event_name == 'push'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           files: |
             app/build/outputs/apk/release/*.apk
@@ -119,8 +135,11 @@ jobs:
 
   upload_mapping:
     name: 운영 Crashlytics 매핑 전송
-    needs: release
-    if: ${{ !inputs.verify_only }}
+    needs: [release, publish]
+    # 수동 실행은 게시를 생략한다. 태그 실행은 게시에 성공해야 전송한다.
+    if: >-
+      ${{ !cancelled() && needs.release.result == 'success' && !inputs.verify_only &&
+      (github.event_name == 'workflow_dispatch' || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
