@@ -1,14 +1,26 @@
+import argparse
 import json
+import re
 from pathlib import Path
 from zipfile import ZipFile
 
 
-config = json.loads(Path("app/src/release/google-services.json").read_text())
-app_id = next(
-    client["client_info"]["mobilesdk_app_id"]
-    for client in config["client"]
-    if client["client_info"]["android_client_info"]["package_name"] == "com.dororong.rodi"
-)
+parser = argparse.ArgumentParser()
+parser.add_argument("--archived", action="store_true", help="보관된 빌드의 앱 ID로 매핑 전송 검증")
+args = parser.parse_args()
+
+app_id = Path("app/build/gmpAppId/release.txt").read_text().strip()
+if not re.fullmatch(r"1:[0-9]+:android:[0-9a-f]+", app_id):
+    raise SystemExit("빌드의 Firebase 앱 ID 형식이 잘못됐습니다.")
+if not args.archived:
+    config = json.loads(Path("app/src/release/google-services.json").read_text())
+    expected_id = next(
+        client["client_info"]["mobilesdk_app_id"]
+        for client in config["client"]
+        if client["client_info"]["android_client_info"]["package_name"] == "com.dororong.rodi"
+    )
+    if app_id != expected_id:
+        raise SystemExit("빌드의 앱 ID가 운영 Firebase 설정과 다릅니다.")
 
 outputs = Path("app/build/outputs")
 mapping_id = Path("app/build/crashlytics/release/mappingFileId.txt").read_text().strip()

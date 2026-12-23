@@ -104,6 +104,7 @@ jobs:
             app/build/outputs/bundle/release/*.aab
             app/build/outputs/mapping/release/mapping.txt
             app/build/crashlytics/release/mappingFileId.txt
+            app/build/gmpAppId/release.txt
 
   publish:
     name: GitHub 릴리스 게시
@@ -159,17 +160,13 @@ jobs:
           merge-multiple: true
           path: app/build
 
-      - name: 운영용 Firebase 설정 복원
-        env:
-          GOOGLE_SERVICES_BASE64: ${{ secrets.FIREBASE_PROD_GOOGLE_SERVICES_BASE64 }}
-        run: bash .github/scripts/restore-firebase.sh release
-
       - name: 검증된 빌드의 난독화 매핑 전송
         run: |
-          python3 .github/scripts/verify-release-firebase.py
+          python3 .github/scripts/verify-release-firebase.py --archived
           # Gradle 구성에만 필요하며 앱을 다시 빌드하지 않는다.
           printf '%s\n' KAKAO_NATIVE_APP_KEY=unused KAKAO_REST_API_KEY=unused > local.properties
           # 검증한 APK와 AAB에 대응하는 매핑과 식별자를 다시 생성하지 않는다.
           ./gradlew :app:uploadCrashlyticsMappingFileRelease \
+            -x :app:processReleaseGoogleServices \
             -x :app:minifyReleaseWithR8 \
             -x :app:injectCrashlyticsMappingFileIdRelease

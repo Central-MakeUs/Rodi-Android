@@ -36,6 +36,9 @@ AAB에 운영 앱 ID 또는 Crashlytics 등록 정보가 없으면 게시 전에
 
 일반 실행은 서명과 Firebase 앱 ID, 매핑 ID를 검사하고 산출물을 보관한다. 태그 실행은 GitHub 릴리스 게시까지
 성공한 뒤에만 별도 작업(`upload_mapping`)에서 같은 빌드의 매핑을 전송한다. 수동 일반 실행은 산출물 보관 후 전송한다.
+빌드에서 운영 설정과 대조한 Firebase 앱 ID(`gmpAppId/release.txt`)를 매핑과 함께 보관한다.
+전송할 때는 최신 설정을 다시 받지 않고 원본 APK와 AAB에서 보관된 ID를 확인한다.
+운영 설정을 교체해도 원래 앱으로 전송하며, 원래 Firebase 앱이 삭제되면 이 절차로 복구할 수 없다.
 전송 실패 시 게시된 파일은 유지되지만 오류 기록을 원래 코드로 해석하지 못할 수 있다.
 복구할 때는 원래 실행에서 빌드(`release`)가 성공했고 산출물이 남아 있는지 확인한다.
 전체 재실행은 매핑 ID가 바뀔 수 있으므로 [해당 작업만 다시 실행한다](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).

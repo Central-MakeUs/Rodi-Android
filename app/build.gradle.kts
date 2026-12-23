@@ -36,14 +36,16 @@ val hasLocalReleaseSigning = releaseSigningProperties.isNotEmpty()
 
 // debug와 벤치마크도 운영 패키지명을 쓰므로 설정 파일이 있는 dev·release에만 SDK를 넣는다.
 val firebaseProjects = mapOf("dev" to "rodi-dev", "release" to "rodi-prod")
-val crashlyticsBuildTypes = firebaseProjects.keys.filter { file("src/$it/google-services.json").isFile }
+val canUploadMapping = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" &&
+    providers.environmentVariable("GITHUB_JOB").orNull == "upload_mapping"
+val crashlyticsBuildTypes = firebaseProjects.keys.filter {
+    file("src/$it/google-services.json").isFile || (canUploadMapping && it == "release")
+}
 
 if (crashlyticsBuildTypes.isNotEmpty()) {
     pluginManager.apply(libs.plugins.google.services.get().pluginId)
     pluginManager.apply(libs.plugins.firebase.crashlytics.get().pluginId)
     // 로컬 릴리스도 매핑 ID를 생성하되, 전송은 게시 후 별도 작업에서만 실행한다.
-    val canUploadMapping = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" &&
-        providers.environmentVariable("GITHUB_JOB").orNull == "upload_mapping"
     tasks.matching { it.name == "uploadCrashlyticsMappingFileRelease" }.configureEach {
         onlyIf("검증된 릴리스의 매핑 전송 작업에서만 허용") { canUploadMapping }
     }
