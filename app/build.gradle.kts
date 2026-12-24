@@ -1,3 +1,9 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import com.google.gms.googleservices.GoogleServicesPlugin.GoogleServicesPluginConfig
+import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import com.google.gms.googleservices.GoogleServicesTask
+import groovy.json.JsonSlurper
+import java.nio.file.Files
 import java.util.Properties
 
 plugins {
@@ -5,6 +11,8 @@ plugins {
     alias(libs.plugins.aboutlibraries.android)
     alias(libs.plugins.androidx.baselineprofile)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
     id("dororong.rodi.android.hilt")
     id("dororong.rodi.kover")
 }
@@ -25,6 +33,51 @@ fun Properties.requireNotBlank(key: String, source: String): String =
 
 val kakaoNativeAppKey: String = localProperties.requireNotBlank("KAKAO_NATIVE_APP_KEY", "local.properties")
 val hasLocalReleaseSigning = releaseSigningProperties.isNotEmpty()
+
+// debug와 벤치마크도 운영 패키지명을 쓰므로 설정 파일이 있는 dev·release에만 SDK를 넣는다.
+val firebaseProjects = mapOf("dev" to "rodi-dev", "release" to "rodi-prod")
+val canUploadMapping = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true" &&
+    providers.environmentVariable("GITHUB_JOB").orNull == "upload_mapping"
+val crashlyticsBuildTypes = firebaseProjects.keys.filter {
+    file("src/$it/google-services.json").isFile || (canUploadMapping && it == "release")
+}
+
+if (crashlyticsBuildTypes.isNotEmpty()) {
+    pluginManager.apply(libs.plugins.google.services.get().pluginId)
+    pluginManager.apply(libs.plugins.firebase.crashlytics.get().pluginId)
+    // 로컬 릴리스도 매핑 ID를 생성하되, 전송은 게시 후 별도 작업에서만 실행한다.
+    tasks.matching { it.name == "uploadCrashlyticsMappingFileRelease" }.configureEach {
+        onlyIf("검증된 릴리스의 매핑 전송 작업에서만 허용") { canUploadMapping }
+    }
+    extensions.configure<GoogleServicesPluginConfig> {
+        missingGoogleServicesStrategy = MissingGoogleServicesStrategy.IGNORE
+    }
+    androidComponents.onVariants { variant ->
+        val buildType = variant.name
+        val taskName = "process${buildType.replaceFirstChar(Char::uppercaseChar)}GoogleServices"
+        tasks.named<GoogleServicesTask>(taskName) {
+            if (buildType !in crashlyticsBuildTypes) {
+                googleServicesJsonFiles.set(emptyList())
+                // IGNORE는 설정이 사라져도 직전 빌드의 앱 ID와 리소스를 지우지 않는다.
+                doFirst {
+                    check(outputDirectory.get().asFile.deleteRecursively())
+                    Files.deleteIfExists(gmpAppId.get().asFile.toPath())
+                }
+                return@named
+            }
+            val config = file("src/$buildType/google-services.json")
+            val expectedProject = firebaseProjects.getValue(buildType)
+            googleServicesJsonFiles.set(listOf(config))
+            doFirst {
+                val json = JsonSlurper().parse(config) as Map<*, *>
+                val projectInfo = json["project_info"] as? Map<*, *>
+                check(projectInfo?.get("project_id") == expectedProject) {
+                    "src/$buildType/google-services.json은 $expectedProject 프로젝트의 설정이어야 합니다."
+                }
+            }
+        }
+    }
+}
 
 android {
     namespace = "com.dororong.rodi"
@@ -101,6 +154,19 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
                 buildConfigField("String", "CLARITY_PROJECT_ID", "\"\"")
             }
+            // Baseline Profile 플러그인이 releaseImplementation 의존성도 복사한다.
+            configurations.named("${name}Implementation") {
+                exclude(group = "com.google.firebase", module = "firebase-crashlytics")
+                exclude(group = "com.google.firebase", module = "firebase-bom")
+            }
+        }
+        if (crashlyticsBuildTypes.isNotEmpty()) {
+            configureEach {
+                val uploadMapping = name == "release" && name in crashlyticsBuildTypes
+                configure<CrashlyticsExtension> {
+                    mappingFileUploadEnabled = uploadMapping
+                }
+            }
         }
     }
     buildFeatures {
@@ -133,6 +199,10 @@ dependencies {
     implementation(libs.bundles.hilt.compose)
     implementation(libs.bundles.kakao.navigation)
     implementation(libs.clarity.compose)
+    crashlyticsBuildTypes.forEach { buildType ->
+        add("${buildType}Implementation", platform(libs.firebase.bom))
+        add("${buildType}Implementation", libs.firebase.crashlytics)
+    }
     // AndroidManifest.xml이 이 라이브러리의 AuthCodeHandlerActivity를 직접 참조한다.
     // feature:auth를 통해 transitive로 포함돼 런타임엔 문제없지만, lint의 MissingClass
     // 검사는 app 모듈의 직접 의존성만 보므로 명시적으로 추가한다.

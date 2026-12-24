@@ -5,14 +5,21 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 서명 빌드만 검증하고 산출물과 난독화 매핑 업로드 생략
+        type: boolean
+        default: false
 
 jobs:
   release:
-    name: Build & Publish Release
+    name: Build Release
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      artifact_id: ${{ steps.artifacts.outputs.artifact-id }}
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -30,6 +37,11 @@ jobs:
         run: |
           echo "KAKAO_NATIVE_APP_KEY=${{ secrets.KAKAO_NATIVE_APP_KEY }}" >> local.properties
           echo "KAKAO_REST_API_KEY=${{ secrets.KAKAO_REST_API_KEY }}" >> local.properties
+
+      - name: 운영용 Firebase 설정 복원
+        env:
+          GOOGLE_SERVICES_BASE64: ${{ secrets.FIREBASE_PROD_GOOGLE_SERVICES_BASE64 }}
+        run: bash .github/scripts/restore-firebase.sh release
 
       - name: Decode Keystore
         env:
@@ -60,6 +72,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew test lint assembleRelease bundleRelease \
+            -x :app:uploadCrashlyticsMappingFileRelease \
             -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
@@ -76,20 +89,43 @@ jobs:
             jarsigner -verify "$bundle"
           done
 
+      - name: APK와 AAB의 운영 Firebase 설정 확인
+        run: python3 .github/scripts/verify-release-firebase.py
+
       - name: Upload release artifacts
+        id: artifacts
+        if: ${{ !inputs.verify_only }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: rodi-${{ github.ref_name }}
+          name: rodi-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
           path: |
             app/build/outputs/apk/release/*.apk
             app/build/outputs/bundle/release/*.aab
             app/build/outputs/mapping/release/mapping.txt
+            app/build/crashlytics/release/mappingFileId.txt
+            app/build/gmpAppId/release.txt
+
+  publish:
+    name: GitHub 릴리스 게시
+    needs: release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.release.outputs.artifact_id }}
+          merge-multiple: true
+          path: app/build
 
       - name: Create GitHub Release
-        if: github.event_name == 'push'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
           files: |
             app/build/outputs/apk/release/*.apk
@@ -97,3 +133,40 @@ jobs:
           # 릴리스 본문은 사람이 쓴다(→ docs/conventions/release.md). 자동 생성 목록을 켜두면
           # 손으로 쓴 요약 아래에 PR 목록이 붙은 채로 남는다 — v1.4.2~v1.5.0-alpha02가 그렇게 어긋났다.
           generate_release_notes: false
+
+  upload_mapping:
+    name: 운영 Crashlytics 매핑 전송
+    needs: [release, publish]
+    # 수동 실행은 게시를 생략한다. 태그 실행은 게시에 성공해야 전송한다.
+    if: >-
+      ${{ !cancelled() && needs.release.result == 'success' && !inputs.verify_only &&
+      (github.event_name == 'workflow_dispatch' || needs.publish.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          java-version: 21
+          distribution: temurin
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.release.outputs.artifact_id }}
+          merge-multiple: true
+          path: app/build
+
+      - name: 검증된 빌드의 난독화 매핑 전송
+        run: |
+          python3 .github/scripts/verify-release-firebase.py --archived
+          # Gradle 구성에만 필요하며 앱을 다시 빌드하지 않는다.
+          printf '%s\n' KAKAO_NATIVE_APP_KEY=unused KAKAO_REST_API_KEY=unused > local.properties
+          # 검증한 APK와 AAB에 대응하는 매핑과 식별자를 다시 생성하지 않는다.
+          ./gradlew :app:uploadCrashlyticsMappingFileRelease \
+            -x :app:processReleaseGoogleServices \
+            -x :app:minifyReleaseWithR8 \
+            -x :app:injectCrashlyticsMappingFileIdRelease

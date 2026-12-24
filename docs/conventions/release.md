@@ -17,6 +17,36 @@ bundleRelease` → `apksigner`/`jarsigner` 서명 검증 → GitHub Release 생�
 
 **정본**: `.github/workflows/release.yml` — 앵커 `softprops/action-gh-release`
 
+### Firebase 설정과 배포 전 검증
+
+Firebase 콘솔에서 Android 앱의 `google-services.json`을 다시 발급받으면 해당 GitHub Actions
+저장소 비밀값도 갱신한다. 파일 전체를 줄바꿈 없이 Base64로 인코딩해 저장한다. 원본은 Git에서 제외한다.
+
+| 작업 | Firebase 프로젝트와 패키지 | 저장소 비밀값 |
+| --- | --- | --- |
+| `develop` 푸시 후 개발 빌드 | `rodi-dev` · `com.dororong.rodi.dev` | `FIREBASE_DEV_GOOGLE_SERVICES_BASE64` |
+| 태그 및 수동 릴리스 빌드 | `rodi-prod` · `com.dororong.rodi` | `FIREBASE_PROD_GOOGLE_SERVICES_BASE64` |
+
+로컬 설정은 `app/src/dev/google-services.json`과 `app/src/release/google-services.json`에만 둔다.
+모듈 루트의 `app/google-services.json`은 사용하지 않는다.
+PR 빌드는 Firebase 설정 없이 실행한다. 릴리스에서는 운영 설정 복원에 실패하거나 서명된 APK와
+AAB에 운영 앱 ID 또는 Crashlytics 등록 정보가 없으면 게시 전에 중단한다.
+배포 전에는 Actions의 Release에서 대상 브랜치를 선택하고 `verify_only`를 켠다.
+이 모드는 난독화 매핑과 산출물 업로드를 생략한다. 로컬 빌드에서도 매핑은 생성하되 전송은 건너뛴다.
+
+일반 실행은 서명과 Firebase 앱 ID, 매핑 ID를 검사하고 산출물을 보관한다. 태그 실행은 GitHub 릴리스 게시까지
+성공한 뒤에만 별도 작업(`upload_mapping`)에서 같은 빌드의 매핑을 전송한다. 수동 일반 실행은 산출물 보관 후 전송한다.
+빌드에서 운영 설정과 대조한 Firebase 앱 ID(`gmpAppId/release.txt`)를 매핑과 함께 보관한다.
+전송할 때는 최신 설정을 다시 받지 않고 원본 APK와 AAB에서 보관된 ID를 확인한다.
+운영 설정을 교체해도 원래 앱으로 전송하며, 원래 Firebase 앱이 삭제되면 이 절차로 복구할 수 없다.
+전송 실패 시 게시된 파일은 유지되지만 오류 기록을 원래 코드로 해석하지 못할 수 있다.
+복구할 때는 원래 실행에서 빌드(`release`)가 성공했고 산출물이 남아 있는지 확인한다.
+전체 재실행은 매핑 ID가 바뀔 수 있으므로 [해당 작업만 다시 실행한다](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+
+- 파일이 일부 공개된 뒤 게시가 실패하거나 취소됐다면 `publish`를 다시 실행한다. 원래 서명 파일을 다시 게시한 뒤 `upload_mapping` 성공까지 확인한다.
+- 게시가 성공하고 매핑 전송만 실패하거나 중단됐다면 `upload_mapping`만 다시 실행한다.
+- 원본 산출물이 만료되면 이 절차로 복구할 수 없다. 새 빌드의 매핑을 대신 쓰지 않는다.
+
 ## 버전은 두 곳에 있고 태그와 일치해야 한다
 
 - `app/build.gradle.kts` — `versionCode`, `versionName`
