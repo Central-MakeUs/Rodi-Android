@@ -12,7 +12,7 @@
 
 ## 빌드/버전
 - minSdk 30 / targetSdk 36 / compileSdk 37
-- versionName `1.5.1` / versionCode 29
+- versionName `1.5.2` / versionCode 30
 - 명령:
   - 빌드 `./gradlew assembleDebug`
   - 테스트 `./gradlew test`
