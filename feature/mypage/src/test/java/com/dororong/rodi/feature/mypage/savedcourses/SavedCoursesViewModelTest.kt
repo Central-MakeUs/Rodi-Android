@@ -33,6 +33,23 @@ class SavedCoursesViewModelTest {
     @AfterEach fun tearDown() = Dispatchers.resetMain()
 
     @Test
+    fun `빈 페이지가 같은 커서를 반복하면 추가 호출 없이 오류 상태를 보여준다`() = runTest(dispatcher) {
+        val getSaved = mockk<GetSavedPlacesUseCase>()
+        val seen = mutableListOf<String?>()
+        coEvery { getSaved(any(), 20) } coAnswers {
+            seen += firstArg<String?>()
+            // 수정 전에도 테스트를 유한하게 끝낼 수 있도록 여섯 번째에는 종료 페이지를 돌려준다.
+            Result.success(CursorPage(emptyList(), seen.size < 6, if (seen.size < 6) "again" else null, 0))
+        }
+        val viewModel = SavedCoursesViewModel(getSaved)
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, "again"), seen)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.initialError != null)
+    }
+
+    @Test
     fun `저장 목록은 커서 페이지를 이어 붙이고 종류와 id로 중복을 뺀다`() = runTest(dispatcher) {
         val getSaved = mockk<GetSavedPlacesUseCase>()
         coEvery { getSaved(null, 20) } returns Result.success(

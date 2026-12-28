@@ -12,6 +12,7 @@ import com.dororong.rodi.core.domain.usecase.review.ReportReviewUseCase
 import com.dororong.rodi.core.domain.usecase.review.DeleteReviewUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,12 +33,16 @@ class ReviewActionsViewModel @Inject constructor(
     val uiState: StateFlow<ReviewActionsUiState> = _uiState.asStateFlow()
     private val _effect = Channel<ReviewActionsEffect>(Channel.BUFFERED)
     val effect: Flow<ReviewActionsEffect> = _effect.receiveAsFlow()
+    private var formLoadJob: Job? = null
+    private var formLoadGeneration = 0L
 
     fun loadReportForm(reviewId: Long) {
         val current = _uiState.value
         if (current.reportReviewId == reviewId && current.reportForm != null) return
 
-        viewModelScope.launch {
+        formLoadJob?.cancel()
+        val generation = ++formLoadGeneration
+        formLoadJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     reportReviewId = reviewId,
@@ -52,9 +57,11 @@ class ReviewActionsViewModel @Inject constructor(
             }
             getReportForm()
                 .onSuccess { form ->
+                    if (generation != formLoadGeneration) return@onSuccess
                     _uiState.update { it.copy(reportForm = form, isReportFormLoading = false) }
                 }
                 .onFailure { error ->
+                    if (generation != formLoadGeneration) return@onFailure
                     _uiState.update {
                         it.copy(
                             isReportFormLoading = false,
@@ -134,6 +141,9 @@ class ReviewActionsViewModel @Inject constructor(
     }
 
     fun closeReport() {
+        formLoadGeneration++
+        formLoadJob?.cancel()
+        formLoadJob = null
         _uiState.update {
             it.copy(
                 reportReviewId = null,

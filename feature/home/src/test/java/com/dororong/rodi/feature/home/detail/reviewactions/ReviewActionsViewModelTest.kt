@@ -12,6 +12,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -38,6 +40,26 @@ class ReviewActionsViewModelTest {
 
     @AfterEach
     fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `닫은 신고 폼의 늦은 응답은 새 리뷰의 폼에 반영하지 않는다`() = runTest(dispatcher) {
+        val old = CompletableDeferred<Result<ReportForm>>()
+        var calls = 0
+        coEvery { getReportForm() } coAnswers {
+            if (++calls == 1) old.await() else Result.success(reportForm().copy(title = "새 양식"))
+        }
+        val vm = viewModel()
+        vm.loadReportForm(1L)
+        runCurrent()
+        vm.closeReport()
+        vm.loadReportForm(2L)
+        runCurrent()
+        assertEquals("새 양식", vm.uiState.value.reportForm?.title)
+        old.complete(Result.success(reportForm().copy(title = "이전 양식")))
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.reportReviewId)
+        assertEquals("새 양식", vm.uiState.value.reportForm?.title)
+    }
 
     @Test
     fun `일반 신고 사유를 고르면 신고를 제출하고 접수 화면을 연다`() = runTest(dispatcher) {

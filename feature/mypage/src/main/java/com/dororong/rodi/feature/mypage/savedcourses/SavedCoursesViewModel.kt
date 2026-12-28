@@ -89,12 +89,21 @@ class SavedCoursesViewModel @Inject constructor(
         var nextCursor = cursor
         var hiddenCount = 0
         var totalCount: Long? = null
+        val visitedCursors = mutableSetOf<String?>()
         while (true) {
+            if (!visitedCursors.add(nextCursor)) {
+                return Result.failure(IllegalStateException("Saved places pagination did not advance"))
+            }
             val page = getSavedPlaces(cursor = nextCursor, size = PAGE_SIZE).getOrElse { return Result.failure(it) }
             totalCount = totalCount ?: page.totalCount
             val visible = page.items.filterNot(PlaceSummary::isDeleted)
             hiddenCount += page.items.size - visible.size
             val next = page.nextCursor
+            // 정상적으로 숨김 페이지가 이어지는 경우는 계속 조회하되 서버가 이미
+            // 받은 커서를 돌려주면 빈 페이지 무한 호출 대신 재시도 가능한 오류를 표시한다.
+            if (page.hasNext && next != null && next in visitedCursors) {
+                return Result.failure(IllegalStateException("Saved places pagination did not advance"))
+            }
             if (visible.isNotEmpty() || !page.hasNext || next == null) {
                 return Result.success(page.copy(items = visible, totalCount = totalCount) to hiddenCount)
             }
