@@ -2,6 +2,7 @@ package com.dororong.rodi.core.data.source.remote.network
 
 import com.dororong.rodi.core.data.source.local.security.AuthTokenStore
 import com.dororong.rodi.core.data.source.local.security.AuthTokens
+import java.io.IOException
 import io.mockk.coEvery
 import io.mockk.mockk
 import okhttp3.Interceptor
@@ -11,6 +12,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class AuthHeaderInterceptorTest {
@@ -50,6 +52,27 @@ class AuthHeaderInterceptorTest {
 
         assertEquals("KakaoAK key", chain.sent?.header("Authorization"))
         assertNull(chain.sent?.tag(AuthRequestSession::class.java))
+    }
+
+    @Test
+    fun `이전 세션 소유 요청은 다음 계정 인증으로 보내지 않는다`() {
+        coEvery { tokenStore.getTokens() } returns AuthTokens("synthetic-B", "refresh-B", "kakao", sessionId = "B")
+        val chain = RecordingChain(
+            request = Request.Builder().url(URL).tag(AuthRequestSession::class.java, AuthRequestSession("A")).build(),
+        )
+        assertThrows(IOException::class.java) { AuthHeaderInterceptor(tokenStore).intercept(chain) }
+        assertNull(chain.sent)
+    }
+
+    @Test
+    fun `소유 세션이 일치하면 새로 회전된 토큰도 정상으로 사용한다`() {
+        coEvery { tokenStore.getTokens() } returns AuthTokens("synthetic-A-rotated", "refresh-A", "kakao", sessionId = "A")
+        val chain = RecordingChain(
+            request = Request.Builder().url(URL).tag(AuthRequestSession::class.java, AuthRequestSession("A")).build(),
+        )
+        AuthHeaderInterceptor(tokenStore).intercept(chain)
+        assertEquals("Bearer synthetic-A-rotated", chain.sent?.header("Authorization"))
+        assertEquals("A", chain.sent?.tag(AuthRequestSession::class.java)?.id)
     }
 
     private class RecordingChain(

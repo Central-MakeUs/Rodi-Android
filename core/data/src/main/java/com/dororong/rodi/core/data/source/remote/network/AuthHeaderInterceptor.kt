@@ -1,6 +1,7 @@
 package com.dororong.rodi.core.data.source.remote.network
 
 import com.dororong.rodi.core.data.source.local.security.AuthTokenStore
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
@@ -20,10 +21,17 @@ class AuthHeaderInterceptor @Inject constructor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        val expectedSession = request.tag(AuthRequestSession::class.java)
         val tokens = runBlocking { tokenStore.getTokens() }
-            ?: return chain.proceed(request)
+        if (expectedSession != null && expectedSession.id != tokens?.sessionId) {
+            throw AuthRequestSessionChangedException()
+        }
+        if (tokens == null) return chain.proceed(request)
         val authorization = request.header(HEADER_AUTHORIZATION)
-        if (authorization != null && authorization != bearer(tokens.accessToken)) return chain.proceed(request)
+        if (authorization != null && authorization != bearer(tokens.accessToken)) {
+            if (expectedSession != null) throw AuthRequestSessionChangedException()
+            return chain.proceed(request)
+        }
 
         return chain.proceed(
             request.newBuilder()
@@ -37,3 +45,5 @@ class AuthHeaderInterceptor @Inject constructor(
 internal const val HEADER_AUTHORIZATION = "Authorization"
 
 internal fun bearer(accessToken: String): String = "Bearer $accessToken"
+
+internal class AuthRequestSessionChangedException : IOException("Request owner session changed")

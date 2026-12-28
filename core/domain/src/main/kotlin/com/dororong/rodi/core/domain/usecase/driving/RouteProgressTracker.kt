@@ -48,6 +48,12 @@ class RouteProgressTracker(
     fun add(sample: DrivingLocationSample): RouteProgress {
         if (completed || vertices.size < 2) return progress(isInCourseScope = false)
         if (sample.accuracyMeters !in 0f..maxAccuracyMeters) return progress(isInCourseScope = false)
+        // 캐시된 위치와 실시간 콜백의 전달 순서가 바뀔 수 있다. 이미 처리한 시각 이하의
+        // 위치는 거리뿐 아니라 회복 검색의 시간 기준도 갱신해서는 안 된다.
+        if (lastSampleElapsedRealtimeMillis?.let { sample.elapsedRealtimeMillis <= it } == true) {
+            return progress(isInCourseScope = false)
+        }
+
 
         val windowStart = (pointerArcLengthMeters - backwardToleranceMeters).coerceAtLeast(0.0)
         val windowEnd = (pointerArcLengthMeters + forwardSearchMeters).coerceAtMost(totalRouteLengthMeters)

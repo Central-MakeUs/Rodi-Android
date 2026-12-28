@@ -16,6 +16,8 @@ import com.dororong.rodi.core.data.source.remote.api.MemberApi
 import com.dororong.rodi.core.data.source.remote.model.member.MemberUpdateRequest
 import com.dororong.rodi.core.data.source.remote.model.member.SortTagsRequest
 import com.dororong.rodi.core.data.source.remote.network.ApiEnvelope
+import com.dororong.rodi.core.data.source.remote.network.AuthRequestSession
+import com.dororong.rodi.core.data.source.remote.network.AuthRequestSessionChangedException
 import com.dororong.rodi.core.domain.model.auth.AuthException
 import com.dororong.rodi.core.domain.model.member.MyPage
 import com.dororong.rodi.core.domain.model.member.PracticeRecordItem
@@ -167,13 +169,13 @@ class MemberRepositoryImpl @Inject constructor(
 
     override suspend fun withdraw() {
         val tokens = currentSession()
-        authenticatedRequest { memberApi.withdraw().requireSuccess() }
+        authenticatedRequest { memberApi.withdraw(AuthRequestSession(tokens.sessionId)).requireSuccess() }
         sessionCoordinator.signOut(tokens)
     }
 
     override suspend fun hardDelete(): HardDeleteResult {
         val tokens = currentSession()
-        authenticatedRequest { memberApi.hardDelete().requireSuccess() }
+        authenticatedRequest { memberApi.hardDelete(AuthRequestSession(tokens.sessionId)).requireSuccess() }
         return HardDeleteResult(localCleanupSucceeded = sessionCoordinator.signOut(tokens))
     }
 
@@ -190,6 +192,8 @@ class MemberRepositoryImpl @Inject constructor(
             block()
         } catch (error: CancellationException) {
             throw error
+        } catch (_: AuthRequestSessionChangedException) {
+            throw AuthException.Unknown("로그인 상태가 바뀌어 요청을 중단했습니다.")
         } catch (error: Throwable) {
             throw if (error is AuthException || error is NicknameRejectedException) error else error.toAuthException(json)
         }

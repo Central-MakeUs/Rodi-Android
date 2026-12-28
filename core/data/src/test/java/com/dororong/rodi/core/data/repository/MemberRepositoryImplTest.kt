@@ -22,6 +22,8 @@ import com.dororong.rodi.core.data.source.remote.model.member.LevelProgressRespo
 import com.dororong.rodi.core.data.source.remote.model.member.MyPageResponse
 import com.dororong.rodi.core.data.source.remote.model.member.CourseTutorialCompletionResponse
 import com.dororong.rodi.core.data.source.remote.network.ApiEnvelope
+import com.dororong.rodi.core.data.source.remote.network.AuthRequestSession
+import com.dororong.rodi.core.data.source.remote.network.AuthRequestSessionChangedException
 import com.dororong.rodi.core.data.test.assertThrowsSuspend
 import com.dororong.rodi.core.domain.model.auth.AuthException
 import com.dororong.rodi.core.domain.model.place.PracticeType
@@ -62,6 +64,23 @@ class MemberRepositoryImplTest {
         tokenStore: AuthTokenStore,
         cache: PracticeRecordPresenceCache = PracticeRecordPresenceCache(),
     ) = AuthSessionCoordinator(tokenStore, practiceSessionRepository, cache, onboardingRepository, entryRepository)
+
+    @Test
+    fun `계정 제거 요청은 처음 확인한 세션에만 귀속시키고 변경 실패 시 로컬 정리하지 않는다`() = runTest {
+        val api = mockk<MemberApi>()
+        val tokens = mockk<AuthTokenStore>()
+        val a = AuthTokens("synthetic-A", "refresh-A", "kakao", sessionId = "A")
+        val b = AuthTokens("synthetic-B", "refresh-B", "kakao", sessionId = "B")
+        coEvery { tokens.getTokens() } returnsMany listOf(a, b)
+        coEvery { api.hardDelete(AuthRequestSession("A")) } throws AuthRequestSessionChangedException()
+        val repository = MemberRepositoryImpl(api, tokens, json, PracticeRecordPresenceCache(), coordinator(tokens))
+
+        val error = assertThrowsSuspend<AuthException.Unknown> { repository.hardDelete() }
+
+        assertEquals("로그인 상태가 바뀌어 요청을 중단했습니다.", error.message)
+        coVerify(exactly = 1) { api.hardDelete(AuthRequestSession("A")) }
+        coVerify(exactly = 0) { tokens.clearSession(any()) }
+    }
 
     @Test
     fun `닉네임 검증은 서버 정규화 값과 거절 사유를 보존한다`() = runTest {
@@ -444,7 +463,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val tokenStore = mockk<AuthTokenStore>()
         coEvery { tokenStore.getTokens() } returns AuthTokens("access", "refresh", "kakao")
-        coEvery { memberApi.withdraw() } returns ApiEnvelope(
+        coEvery { memberApi.withdraw(any()) } returns ApiEnvelope(
             isSuccess = true,
             code = "COMMON_200",
             message = "성공",
@@ -455,7 +474,7 @@ class MemberRepositoryImplTest {
 
         repository.withdraw()
 
-        coVerify { memberApi.withdraw() }
+        coVerify { memberApi.withdraw(any()) }
         coVerify { practiceSessionRepository.clear() }
         coVerify { tokenStore.clearSession(any()) }
     }
@@ -470,7 +489,7 @@ class MemberRepositoryImplTest {
         val exception = assertThrowsSuspend<AuthException.NotAuthenticated> { repository.withdraw() }
 
         assertEquals("로그인 세션이 없습니다.", exception.message)
-        coVerify(exactly = 0) { memberApi.withdraw() }
+        coVerify(exactly = 0) { memberApi.withdraw(any()) }
     }
 
     @Test
@@ -478,7 +497,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val tokenStore = mockk<AuthTokenStore>()
         coEvery { tokenStore.getTokens() } returns AuthTokens("access", "refresh", "kakao")
-        coEvery { memberApi.withdraw() } throws CancellationException("cancelled")
+        coEvery { memberApi.withdraw(any()) } throws CancellationException("cancelled")
         val repository = MemberRepositoryImpl(memberApi, tokenStore, json, PracticeRecordPresenceCache(), coordinator(tokenStore))
 
         assertThrowsSuspend<CancellationException> { repository.withdraw() }
@@ -489,7 +508,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val tokenStore = mockk<AuthTokenStore>()
         coEvery { tokenStore.getTokens() } returns AuthTokens("access", "refresh", "kakao")
-        coEvery { memberApi.hardDelete() } returns ApiEnvelope(
+        coEvery { memberApi.hardDelete(any()) } returns ApiEnvelope(
             isSuccess = true,
             code = "COMMON_200",
             message = "성공",
@@ -501,7 +520,7 @@ class MemberRepositoryImplTest {
         val result = repository.hardDelete()
 
         assertTrue(result.localCleanupSucceeded)
-        coVerify { memberApi.hardDelete() }
+        coVerify { memberApi.hardDelete(any()) }
         coVerify { practiceSessionRepository.clear() }
         coVerify { tokenStore.clearSession(any()) }
     }
@@ -511,7 +530,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val tokenStore = mockk<AuthTokenStore>()
         coEvery { tokenStore.getTokens() } returns AuthTokens("access", "refresh", "kakao")
-        coEvery { memberApi.hardDelete() } returns ApiEnvelope(
+        coEvery { memberApi.hardDelete(any()) } returns ApiEnvelope(
             isSuccess = true,
             code = "COMMON_200",
             message = "성공",
@@ -523,7 +542,7 @@ class MemberRepositoryImplTest {
         val result = repository.hardDelete()
 
         assertFalse(result.localCleanupSucceeded)
-        coVerify { memberApi.hardDelete() }
+        coVerify { memberApi.hardDelete(any()) }
         coVerify { tokenStore.clearSession(any()) }
     }
 
@@ -532,7 +551,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val tokenStore = mockk<AuthTokenStore>()
         coEvery { tokenStore.getTokens() } returns AuthTokens("access", "refresh", "kakao")
-        coEvery { memberApi.hardDelete() } returns ApiEnvelope(
+        coEvery { memberApi.hardDelete(any()) } returns ApiEnvelope(
             isSuccess = true,
             code = "COMMON_200",
             message = "성공",
@@ -557,7 +576,7 @@ class MemberRepositoryImplTest {
         val exception = assertThrowsSuspend<AuthException.NotAuthenticated> { repository.hardDelete() }
 
         assertEquals("로그인 세션이 없습니다.", exception.message)
-        coVerify(exactly = 0) { memberApi.hardDelete() }
+        coVerify(exactly = 0) { memberApi.hardDelete(any()) }
     }
 
     @Test
@@ -565,7 +584,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val tokenStore = mockk<AuthTokenStore>()
         coEvery { tokenStore.getTokens() } returns AuthTokens("access", "refresh", "kakao")
-        coEvery { memberApi.hardDelete() } throws CancellationException("cancelled")
+        coEvery { memberApi.hardDelete(any()) } throws CancellationException("cancelled")
         val repository = MemberRepositoryImpl(memberApi, tokenStore, json, PracticeRecordPresenceCache(), coordinator(tokenStore))
 
         assertThrowsSuspend<CancellationException> { repository.hardDelete() }
@@ -725,7 +744,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val started = CompletableDeferred<Unit>()
         val response = CompletableDeferred<ApiEnvelope<JsonObject>>()
-        coEvery { memberApi.withdraw() } coAnswers {
+        coEvery { memberApi.withdraw(any()) } coAnswers {
             started.complete(Unit)
             response.await()
         }
@@ -748,7 +767,7 @@ class MemberRepositoryImplTest {
         val memberApi = mockk<MemberApi>()
         val started = CompletableDeferred<Unit>()
         val response = CompletableDeferred<ApiEnvelope<JsonObject>>()
-        coEvery { memberApi.hardDelete() } coAnswers {
+        coEvery { memberApi.hardDelete(any()) } coAnswers {
             started.complete(Unit)
             response.await()
         }
@@ -769,7 +788,7 @@ class MemberRepositoryImplTest {
     fun `서버 탈퇴 성공 후 연습 정리가 실패해도 세션을 지운다`() = runTest {
         val tokenStore = realTokenStore()
         val memberApi = mockk<MemberApi>()
-        coEvery { memberApi.withdraw() } returns ApiEnvelope(isSuccess = true, code = "COMMON_200", message = "성공")
+        coEvery { memberApi.withdraw(any()) } returns ApiEnvelope(isSuccess = true, code = "COMMON_200", message = "성공")
         coEvery { practiceSessionRepository.clear() } throws IllegalStateException("datastore unavailable")
         val repository = MemberRepositoryImpl(memberApi, tokenStore, json, PracticeRecordPresenceCache(), coordinator(tokenStore))
 

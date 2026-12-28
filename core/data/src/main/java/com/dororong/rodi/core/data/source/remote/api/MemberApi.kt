@@ -4,6 +4,7 @@ import com.dororong.rodi.core.data.source.remote.model.member.NicknameAvailabili
 import com.dororong.rodi.core.data.source.remote.model.member.NicknameUpdateRequest
 import com.dororong.rodi.core.data.source.remote.model.member.MemberUpdateResponse
 import com.dororong.rodi.core.data.source.remote.network.ApiEnvelope
+import com.dororong.rodi.core.data.source.remote.network.AuthRequestSession
 import com.dororong.rodi.core.data.source.remote.model.member.MemberUpdateRequest
 import com.dororong.rodi.core.data.source.remote.model.member.SortTagsRequest
 import com.dororong.rodi.core.data.source.remote.model.member.MyPageResponse
@@ -20,6 +21,7 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.PUT
 import retrofit2.http.Query
+import retrofit2.http.Tag
 
 interface MemberApi {
     @GET("members/nickname/availability")
@@ -77,8 +79,8 @@ interface MemberApi {
     ): ApiEnvelope<JsonObject>
 
     @DELETE("members/me")
-    suspend fun withdraw(): ApiEnvelope<JsonObject>
+    suspend fun withdraw(@Tag owner: AuthRequestSession): ApiEnvelope<JsonObject>
 
     @DELETE("members/me/hard")
-    suspend fun hardDelete(): ApiEnvelope<JsonObject>
+    suspend fun hardDelete(@Tag owner: AuthRequestSession): ApiEnvelope<JsonObject>
 }

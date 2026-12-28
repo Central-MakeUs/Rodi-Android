@@ -104,6 +104,42 @@ class RouteProgressTrackerTest {
         assertEquals(5_000, requiredCertifiedDistanceMeters(40_000))
     }
 
+    @Test
+    fun `시각이 역전된 GPS는 앞으로 이동해도 인정 거리와 완료 상태를 올리지 않는다`() {
+        val tracker = RouteProgressTracker(
+            listOf(GeoPoint(37.5, 127.0), GeoPoint(37.5, 127.005)),
+            requiredDistanceMeters = 180,
+        )
+        tracker.add(sample(37.5, 127.0, 10_000))
+
+        val stale = tracker.add(sample(37.5, 127.0025, 9_000))
+        assertFalse(stale.isComplete)
+        assertFalse(stale.isInCourseScope)
+        assertEquals(0.0, stale.recognizedDistanceMeters)
+
+        val newer = tracker.add(sample(37.5, 127.0025, 11_000))
+        assertTrue(newer.isComplete)
+        assertTrue(newer.recognizedDistanceMeters in 200.0..250.0)
+    }
+
+    @Test
+    fun `동일 시각 위치는 인정하지 않고 원래 시각 기준으로 복구한다`() {
+        val tracker = RouteProgressTracker(
+            listOf(GeoPoint(37.5, 127.0), GeoPoint(37.5, 127.02)),
+            requiredDistanceMeters = 2_000,
+        )
+        tracker.add(sample(37.5, 127.0, 10_000))
+        val duplicate = tracker.add(sample(37.5, 127.0025, 10_000))
+        assertEquals(0.0, duplicate.recognizedDistanceMeters)
+        assertFalse(duplicate.isInCourseScope)
+
+        // 오래된 시각을 기준으로 쓰면 물리적으로 불가능한 530m 이동이 허용될 수 있다.
+        tracker.add(sample(37.5, 127.0, 1_000))
+        val tooFar = tracker.add(sample(37.5, 127.006, 11_000))
+        assertFalse(tooFar.isInCourseScope)
+        assertEquals(0.0, tooFar.recognizedDistanceMeters)
+    }
+
     private fun sample(
         latitude: Double,
         longitude: Double,
