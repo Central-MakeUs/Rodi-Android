@@ -1,7 +1,7 @@
 [versions]
 # Android Gradle Plugin / Kotlin (build-logic 포함 전역 툴체인)
 agp = "9.2.1"
-kotlin = "2.2.10"
+kotlin = "2.3.20"
 
 # AndroidX Core / Lifecycle / Activity
 coreKtx = "1.19.0"
@@ -21,7 +21,7 @@ aboutLibraries = "14.2.0"
 
 # KotlinX
 coroutines = "1.10.2"
-kotlinxSerialization = "1.7.3"
+kotlinxSerialization = "1.13.0"
 
 # DataStore
 datastore = "1.1.7"
@@ -36,7 +36,7 @@ timber = "5.0.1"
 # Hilt / KSP
 androidxHilt = "1.2.0"
 hilt = "2.59.2"
-ksp = "2.2.10-2.0.2"
+ksp = "2.3.6"
 
 # Test (JUnit / Espresso)
 junit = "4.13.2"

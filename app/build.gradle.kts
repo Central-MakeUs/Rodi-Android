@@ -17,6 +17,16 @@ plugins {
     id("dororong.rodi.kover")
 }
 
+// JSON 1.13의 Kotlin 2.4 메타데이터를 Hilt의 Java 처리기에서도 읽을 수 있어야 한다.
+val hiltMetadataVersion = libs.versions.kotlin.get()
+configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
+            useVersion(hiltMetadataVersion)
+        }
+    }
+}
+
 val localProperties = Properties().apply {
     val localProps = rootProject.file("local.properties")
     if (localProps.exists()) localProps.inputStream().use { load(it) }
@@ -80,6 +90,7 @@ if (crashlyticsBuildTypes.isNotEmpty()) {
 }
 
 android {
+    testOptions.unitTests.isIncludeAndroidResources = true
     namespace = "com.dororong.rodi"
 
     defaultConfig {
@@ -210,6 +221,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.timber)
     ksp(libs.hilt.compiler)
+    testImplementation(libs.bundles.robolectric.test)
+    testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.bundles.unit.test)
     testImplementation(libs.kotlinx.coroutines.test)
     testRuntimeOnly(libs.junit.platform.launcher)
