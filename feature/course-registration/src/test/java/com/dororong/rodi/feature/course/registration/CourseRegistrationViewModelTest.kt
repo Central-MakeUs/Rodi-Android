@@ -1,6 +1,8 @@
 package com.dororong.rodi.feature.course.registration
 
+
 import com.dororong.rodi.core.domain.model.auth.AuthSession
+import com.dororong.rodi.core.domain.model.course.CoursePoint
 import com.dororong.rodi.core.domain.model.course.CourseDraft
 import com.dororong.rodi.core.domain.model.course.CourseInputSpec
 import com.dororong.rodi.core.domain.model.course.CourseLocationSearchResult
@@ -793,6 +795,461 @@ class CourseRegistrationViewModelTest {
         descriptionInput = CourseInputSpec(true, minLength = 1, maxLength = 200, placeholder = "설명"),
     )
 
+    @Test
+    fun `로그아웃된 진입은 초안을 읽기 전에 로그인으로 돌려보낸다`() = runTest(dispatcher) {
+        coEvery { auth() } returns AuthSession(false, false)
+        val vm = viewModel()
+        val effects = mutableListOf<CourseRegistrationEffect>()
+        val collector = launch { vm.effect.toList(effects) }
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isAuthResolved)
+        assertFalse(vm.uiState.value.isLoggedIn)
+        assertEquals(listOf(CourseRegistrationEffect.LoginRequired), effects)
+        io.mockk.verify(exactly = 0) { draft.observe() }
+        coVerify(exactly = 0) { registration.getRegistrationForm() }
+        collector.cancel()
+    }
+
+    @Test
+    fun `세션과 양식과 지도 실패를 순서대로 재시도할 때 이미 성공한 요청은 반복하지 않는다`() = runTest(dispatcher) {
+        coEvery { auth() } throws IllegalStateException("offline") andThen AuthSession(true, true, true)
+        coEvery { registration.getRegistrationForm() } throws IllegalStateException("temporary") andThen sampleForm()
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertEquals(CourseTutorialLoadState.Error, vm.uiState.value.tutorialLoadState)
+        vm.onIntent(CourseRegistrationIntent.RetryClicked)
+        advanceUntilIdle()
+        assertEquals(CourseRegistrationFormLoadState.Error, vm.uiState.value.formLoadState)
+        vm.onIntent(CourseRegistrationIntent.RetryClicked)
+        advanceUntilIdle()
+        assertEquals(CourseRegistrationFormLoadState.Ready, vm.uiState.value.formLoadState)
+        vm.onIntent(CourseRegistrationIntent.MapReady(false))
+        val token = vm.uiState.value.mapRetryToken
+        vm.onIntent(CourseRegistrationIntent.RetryClicked)
+        assertEquals(token + 1, vm.uiState.value.mapRetryToken)
+        assertEquals(CourseMapLoadState.Loading, vm.uiState.value.mapLoadState)
+        coVerify(exactly = 2) { auth() }
+        coVerify(exactly = 2) { registration.getRegistrationForm() }
+    }
+
+    @Test
+    fun `뒤로 가기는 튜토리얼 한 장과 검색과 핀 수정부터 닫고 초안 유무에 따라 나가기를 결정한다`() = runTest(dispatcher) {
+        val vm = viewModel()
+        val effects = mutableListOf<CourseRegistrationEffect>()
+        val collector = launch { vm.effect.toList(effects) }
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.TutorialPageChanged(1))
+        vm.onIntent(CourseRegistrationIntent.BackPressed)
+        assertEquals(0, vm.uiState.value.tutorialPage)
+        vm.onIntent(CourseRegistrationIntent.BackPressed)
+        vm.onIntent(CourseRegistrationIntent.TutorialCompleted)
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.SearchVisibilityChanged(true))
+        vm.onIntent(CourseRegistrationIntent.BackPressed)
+        assertFalse(vm.uiState.value.isSearchVisible)
+        vm.onIntent(CourseRegistrationIntent.BackPressed)
+        advanceUntilIdle()
+        assertEquals(2, effects.count { it == CourseRegistrationEffect.Exit })
+        val origin = GeoPoint(37.5, 127.0)
+        stubReverseGeocode(origin)
+        vm.onIntent(CourseRegistrationIntent.WaypointSelected(origin, "출발", "길", null))
+        vm.onIntent(CourseRegistrationIntent.PinEditStarted(0))
+        assertEquals(0, vm.uiState.value.editingWaypointIndex)
+        vm.onIntent(CourseRegistrationIntent.BackPressed)
+        assertNull(vm.uiState.value.editingWaypointIndex)
+        vm.onIntent(CourseRegistrationIntent.BackPressed)
+        assertEquals(CourseRegistrationDialog.Exit, vm.uiState.value.dialog)
+        vm.onIntent(CourseRegistrationIntent.DialogDismissed)
+        assertNull(vm.uiState.value.dialog)
+        collector.cancel()
+    }
+
+    private val a = GeoPoint(37.5, 127.0)
+    private val b = GeoPoint(37.6, 127.1)
+    private val via = GeoPoint(37.55, 127.05)
+    private fun restoredCourse(): CourseRegistrationViewModel {
+        coEvery { auth() } returns AuthSession(true, true, true)
+        every { draft.observe() } returns flowOf(CourseDraft(listOf(
+            RegistrationWaypoint(RegistrationWaypointType.START, "출발", "출발로", lat = a.lat, lng = a.lng),
+            RegistrationWaypoint(RegistrationWaypointType.VIA, "회전", "회전로", lat = via.lat, lng = via.lng),
+            RegistrationWaypoint(RegistrationWaypointType.DESTINATION, "도착", "도착로", lat = b.lat, lng = b.lng),
+        ), listOf("turn"), "  서행  ", "좌회전하고 우회전하는 코스입니다"))
+        coEvery { route.getStrictRoute(any(), any(), any()) } answers {
+            val points = listOf(arg<CoursePoint>(0)) + arg<List<CoursePoint>>(1) + arg<CoursePoint>(2)
+            val geo = points.map { GeoPoint(it.lat, it.lng) }
+            RouteResult(points = geo, isRealRoute = true, totalDistanceMeters = 1400, snappedPoints = geo)
+        }
+        stubReverseGeocode(a, via, b)
+        return viewModel()
+    }
+
+    @Test
+    fun `초안 이어 쓰기에서 잘못된 인덱스와 양 끝점은 삭제되지 않고 경유지만 제거된다`() = runTest(dispatcher) {
+        val vm = restoredCourse()
+        advanceUntilIdle()
+        assertEquals(CourseRegistrationDialog.ResumeDraft, vm.uiState.value.dialog)
+        vm.onIntent(CourseRegistrationIntent.DraftContinueClicked)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.dialog)
+        val prior = vm.uiState.value.waypoints
+        for (index in listOf(-1, 0, 2, 3)) {
+            vm.onIntent(CourseRegistrationIntent.WaypointRemoved(index))
+            advanceUntilIdle()
+            assertEquals(prior, vm.uiState.value.waypoints)
+        }
+        vm.onIntent(CourseRegistrationIntent.WaypointRemoved(1))
+        advanceUntilIdle()
+        assertEquals(prior.filterNot { it.type == RegistrationWaypointType.VIA }, vm.uiState.value.waypoints)
+        assertEquals(listOf(a, b), vm.uiState.value.route?.snappedPoints)
+    }
+
+    @Test
+    fun `기존 초안을 버리면 이전 좌표와 소개가 남지 않으며 위치 실패 후 새 중심을 반영한다`() = runTest(dispatcher) {
+        val vm = restoredCourse()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.DraftDiscardClicked)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isDraftMeaningful)
+        assertNull(vm.uiState.value.route)
+        assertTrue(vm.uiState.value.waypoints.isEmpty())
+        coVerify(exactly = 1) { draft.clear() }
+        vm.onIntent(CourseRegistrationIntent.LocationUnavailable)
+        assertEquals(InitialLocationState.Unavailable, vm.uiState.value.initialLocationState)
+        vm.onIntent(CourseRegistrationIntent.MapCenterChanged(a))
+        advanceUntilIdle()
+        assertEquals(InitialLocationState.Resolved, vm.uiState.value.initialLocationState)
+        assertEquals(a, vm.uiState.value.mapCenter)
+        vm.onIntent(CourseRegistrationIntent.ContinueToFormClicked)
+        assertEquals(CourseRegistrationPage.Map, vm.uiState.value.page)
+    }
+
+    @Test
+    fun `핀 미리보기는 저장된 경유지를 유지하고 확정할 때만 새 주소와 경로를 저장한다`() = runTest(dispatcher) {
+        val vm = restoredCourse()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.DraftContinueClicked)
+        vm.onIntent(CourseRegistrationIntent.PinEditStarted(1))
+        val point = GeoPoint(37.54, 127.09)
+        stubReverseGeocode(point)
+        vm.onIntent(CourseRegistrationIntent.MapCenterChanged(point))
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.MapPointSelected(point))
+        advanceUntilIdle()
+        assertEquals(point, vm.uiState.value.temporaryPin)
+        assertEquals(via.lat, vm.uiState.value.vias.single().lat)
+        assertEquals(listOf(a, point, b), vm.uiState.value.route?.snappedPoints)
+        vm.onIntent(CourseRegistrationIntent.PinEditCommitted)
+        advanceUntilIdle()
+        assertEquals(point.lat, vm.uiState.value.vias.single().lat)
+        assertEquals("서울 도로명 주소", vm.uiState.value.vias.single().address)
+        assertNull(vm.uiState.value.editingWaypointIndex)
+        coVerify { draft.save(match { it.waypoints[1].lat == point.lat }) }
+    }
+
+    @Test
+    fun `검색 즉시 제출은 예약 검색과 중복되지 않고 실패 후에도 이력 삭제를 처리한다`() = runTest(dispatcher) {
+        coEvery { location.search("공원") } throws IllegalStateException("network")
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.SearchVisibilityChanged(true))
+        vm.onIntent(CourseRegistrationIntent.SearchSubmitted)
+        vm.onIntent(CourseRegistrationIntent.SearchKeywordChanged("공원"))
+        vm.onIntent(CourseRegistrationIntent.SearchSubmitted)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { location.search("공원") }
+        assertFalse(vm.uiState.value.isSearchLoading)
+        assertTrue(!vm.uiState.value.searchError.isNullOrBlank())
+        vm.onIntent(CourseRegistrationIntent.RecentSearchDeleteClicked("old"))
+        vm.onIntent(CourseRegistrationIntent.DeleteAllRecentSearchesClicked)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { location.deleteRecent("old") }
+        coVerify(exactly = 1) { location.clearRecent() }
+    }
+
+    @Test
+    fun `코스 등록 실패는 초안을 유지하고 재전송 중 중복을 거부하며 성공 뒤에만 삭제한다`() = runTest(dispatcher) {
+        val pending = CompletableDeferred<CourseRegistrationResult>()
+        var attempts = 0
+        coEvery { registration.registerCourse(any()) } coAnswers {
+            attempts++
+            if (attempts == 1) error("offline")
+            pending.await()
+        }
+        val vm = restoredCourse()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.DraftContinueClicked)
+        vm.onIntent(CourseRegistrationIntent.MapReady(true))
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.ContinueToFormClicked)
+        vm.onIntent(CourseRegistrationIntent.PracticeTypeToggled("turn"))
+        vm.onIntent(CourseRegistrationIntent.SubmitClicked)
+        assertTrue(vm.uiState.value.hasAttemptedSubmit)
+        coVerify(exactly = 0) { registration.registerCourse(any()) }
+        vm.onIntent(CourseRegistrationIntent.PracticeTypeToggled("turn"))
+        vm.onIntent(CourseRegistrationIntent.CautionChanged("  서행  "))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canSubmit)
+        vm.onIntent(CourseRegistrationIntent.SubmitClicked)
+        advanceUntilIdle()
+        assertTrue(!vm.uiState.value.submissionError.isNullOrBlank())
+        assertTrue(vm.uiState.value.isDraftMeaningful)
+        coVerify(exactly = 0) { draft.clear() }
+        vm.onIntent(CourseRegistrationIntent.SubmitClicked)
+        runCurrent()
+        assertTrue(vm.uiState.value.isSubmitting)
+        vm.onIntent(CourseRegistrationIntent.SubmitClicked)
+        runCurrent()
+        assertEquals(2, attempts)
+        pending.complete(CourseRegistrationResult(77L, CourseApprovalStatus.PENDING))
+        advanceUntilIdle()
+        assertEquals(CourseRegistrationDialog.Success, vm.uiState.value.dialog)
+        assertEquals(77L, vm.uiState.value.registrationResult?.courseId)
+        coVerify(exactly = 2) { registration.registerCourse(match { it.caution == "서행" && it.distanceMeters == 1400 }) }
+        coVerify(exactly = 1) { draft.clear() }
+        vm.onIntent(CourseRegistrationIntent.SuccessConfirmed)
+        assertNull(vm.uiState.value.dialog)
+    }
+
+
+    @Test
+    fun `임시 핀이 미리 받은 주소와 다르면 다시 조회하며 불완전한 주소나 통신 실패로 기존 경유지를 덮지 않는다`() = runTest(dispatcher) {
+        val vm = restoredCourse()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.DraftContinueClicked)
+        vm.onIntent(CourseRegistrationIntent.PinEditStarted(1))
+        vm.onIntent(CourseRegistrationIntent.MapCenterChanged(via))
+        advanceUntilIdle()
+        val previous = vm.uiState.value.waypoints
+        val target = GeoPoint(37.5301, 127.081)
+        val response = CourseLocationSuggestion("pin", "새 주소", "서쪽 도로", target, CourseLocationKind.PLACE)
+        vm.onIntent(CourseRegistrationIntent.TemporaryPinMoved(target))
+        advanceUntilIdle()
+        assertEquals(target, vm.uiState.value.temporaryPin)
+        for (invalid in listOf(null, response.copy(point = null), response.copy(address = " "))) {
+            coEvery { location.reverseGeocode(target) } returns invalid
+            vm.onIntent(CourseRegistrationIntent.PinEditCommitted)
+            advanceUntilIdle()
+            assertEquals(previous, vm.uiState.value.waypoints)
+            assertEquals(1, vm.uiState.value.editingWaypointIndex)
+            assertFalse(vm.uiState.value.isMapPointLoading)
+        }
+        coEvery { location.reverseGeocode(target) } throws java.io.IOException("지연")
+        vm.onIntent(CourseRegistrationIntent.PinEditCommitted)
+        advanceUntilIdle()
+        assertEquals(previous, vm.uiState.value.waypoints)
+        assertFalse(vm.uiState.value.isMapPointLoading)
+        val delayed = CompletableDeferred<CourseLocationSuggestion>()
+        coEvery { location.reverseGeocode(target) } coAnswers { delayed.await() }
+        vm.onIntent(CourseRegistrationIntent.PinEditCommitted)
+        runCurrent()
+        assertTrue(vm.uiState.value.isMapPointLoading)
+        vm.onIntent(CourseRegistrationIntent.PinEditCommitted)
+        runCurrent()
+        coVerify(exactly = 5) { location.reverseGeocode(target) }
+        delayed.complete(response)
+        advanceUntilIdle()
+        // 확정이 끝나면 다시 계산한 경로의 세 지점을 별도로 조회한다.
+        coVerify(exactly = 6) { location.reverseGeocode(target) }
+        assertEquals(target.lat, vm.uiState.value.vias.single().lat)
+        assertEquals("서쪽 도로", vm.uiState.value.vias.single().address)
+        assertFalse(vm.uiState.value.isMapPointLoading)
+        assertEquals(null, vm.uiState.value.editingWaypointIndex)
+    }
+
+    @Test
+    fun `경로 미리보기가 실패하거나 직선 대체 결과를 받으면 이전 실제 경로를 유지한다`() = runTest(dispatcher) {
+        val vm = restoredCourse()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.DraftContinueClicked)
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.PinEditStarted(1))
+        vm.onIntent(CourseRegistrationIntent.MapCenterChanged(via))
+        advanceUntilIdle()
+        val original = requireNotNull(vm.uiState.value.route)
+        val before = vm.uiState.value.waypoints
+        coEvery { route.getStrictRoute(any(), any(), any()) } throws java.io.IOException("offline")
+        vm.onIntent(CourseRegistrationIntent.TemporaryPinMoved(GeoPoint(37.535, 127.081)))
+        advanceUntilIdle()
+        assertEquals(original, vm.uiState.value.route)
+        assertFalse(vm.uiState.value.isRouteLoading)
+        for ((index, bad) in listOf(original.copy(isRealRoute = false), original.copy(totalDistanceMeters = 0)).withIndex()) {
+            coEvery { route.getStrictRoute(any(), any(), any()) } returns bad
+            val candidate = GeoPoint(37.54 + index * 0.01, 127.081)
+            vm.onIntent(CourseRegistrationIntent.TemporaryPinMoved(candidate))
+            advanceUntilIdle()
+            assertEquals(candidate, vm.uiState.value.temporaryPin)
+            assertEquals(original, vm.uiState.value.route)
+            assertEquals(before, vm.uiState.value.waypoints)
+            assertFalse(vm.uiState.value.isRouteLoading)
+        }
+    }
+
+
+
+    @Test
+    fun `목록 범위를 벗어난 검색 결과와 좌표나 주소가 빠진 선택은 지도와 최근 이력을 변경하지 않는다`() = runTest(dispatcher) {
+        val initial = GeoPoint(37.25, 127.3)
+        val item = CourseLocationSuggestion("0", "중심", "중심로", GeoPoint(37.0, 127.1), CourseLocationKind.PLACE)
+        val entries = (1..21).map { item.copy(id = "p$it") }
+        val regions = (1..5).map { item.copy(id = "r$it", kind = CourseLocationKind.REGION) }
+        coEvery { location.search("중심") } returns CourseLocationSearchResult(regions = regions, places = entries)
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.MapCenterChanged(initial))
+        vm.onIntent(CourseRegistrationIntent.SearchKeywordChanged(" 중심 "))
+        vm.onIntent(CourseRegistrationIntent.SearchSubmitted)
+        advanceUntilIdle()
+        assertEquals(regions.take(4), vm.uiState.value.searchResult.regions)
+        assertEquals(entries.take(20), vm.uiState.value.searchResult.places)
+        for (id in listOf("r5", "p21")) vm.onIntent(CourseRegistrationIntent.SearchSuggestionSelected(id))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { location.resolveSelection(any()) }
+        for (bad in listOf(item.copy(point = null), item.copy(address = " "))) {
+            coEvery { location.resolveSelection(entries[1]) } returns bad
+            vm.onIntent(CourseRegistrationIntent.SearchSuggestionSelected("p2"))
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isSearchVisible)
+            assertFalse(vm.uiState.value.isMapPointLoading)
+            assertEquals(initial, vm.uiState.value.mapCenter)
+        }
+        coEvery { location.resolveSelection(entries.first()) } throws IllegalArgumentException("invalid")
+        vm.onIntent(CourseRegistrationIntent.SearchSuggestionSelected("p1"))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isMapPointLoading)
+        assertEquals(initial, vm.uiState.value.mapCenter)
+        coVerify(exactly = 0) { location.saveRecent(any()) }
+    }
+
+    @Test
+    fun `검색 취소와 빈 입력을 반복해도 예약 검색과 사라진 핀의 수정이 남지 않는다`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.SearchKeywordChanged("이전"))
+        vm.onIntent(CourseRegistrationIntent.SearchKeywordChanged("  "))
+        vm.onIntent(CourseRegistrationIntent.SearchSubmitted)
+        vm.onIntent(CourseRegistrationIntent.SearchVisibilityChanged(false))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { location.search(any()) }
+        assertFalse(vm.uiState.value.isSearchLoading)
+        val before = vm.uiState.value
+        for (action in listOf(CourseRegistrationIntent.PinEditStarted(0), CourseRegistrationIntent.PinEditStarted(-1),
+            CourseRegistrationIntent.TemporaryPinMoved(GeoPoint(37.5,127.0)), CourseRegistrationIntent.PinEditReset,
+            CourseRegistrationIntent.PinEditDiscarded, CourseRegistrationIntent.PinEditCommitted)) {
+            vm.onIntent(action)
+            advanceUntilIdle()
+            assertEquals(before.waypoints, vm.uiState.value.waypoints)
+            assertEquals(before.mapCenter, vm.uiState.value.mapCenter)
+            assertNull(vm.uiState.value.temporaryPin)
+            assertNull(vm.uiState.value.editingWaypointIndex)
+        }
+    }
+
+
+    @Test
+    fun `직선 대체와 영 거리와 보정점 누락 및 주소 오류를 구분하고 수정 후에만 경로를 확정한다`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.TutorialCompleted)
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.MapReady(true))
+        val effects = mutableListOf<CourseRegistrationEffect>()
+        val recorder = launch { vm.effect.toList(effects) }
+        runCurrent()
+        val valid = RouteResult(listOf(a,b), isRealRoute = true, totalDistanceMeters = 1400, snappedPoints = listOf(a,b))
+        vm.onIntent(CourseRegistrationIntent.WaypointRoleSelected(CourseWaypointRole.Start))
+        vm.onIntent(CourseRegistrationIntent.WaypointSelected(a, "출발", "출발로", null))
+        fun choose() {
+            vm.onIntent(CourseRegistrationIntent.WaypointRoleSelected(CourseWaypointRole.Destination))
+            vm.onIntent(CourseRegistrationIntent.WaypointSelected(b, "도착", "도착로", null))
+        }
+        for (invalid in listOf(valid.copy(isRealRoute = false), valid.copy(totalDistanceMeters = 0),
+            valid.copy(snappedPoints = listOf(a)))) {
+            coEvery { route.getStrictRoute(any(), any(), any()) } returns invalid
+            choose()
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.canFinishMap)
+            assertFalse(vm.uiState.value.isRouteLoading)
+            assertNull(vm.uiState.value.route)
+            assertEquals(CourseRegistrationEffect.ShowSnackbar("일시적인 오류가 발생했어요. 잠시 후 다시 시도해주세요."), effects.last())
+            effects.clear()
+        }
+        coEvery { route.getStrictRoute(any(), any(), any()) } returns valid
+        stubReverseGeocode(a)
+        for (bad in listOf(null, CourseLocationSuggestion("b", "교차로", " ", b, CourseLocationKind.PLACE))) {
+            coEvery { location.reverseGeocode(b) } returns bad
+            choose()
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.canFinishMap)
+            assertEquals(listOf("출발로","도착로"), vm.uiState.value.waypoints.map { it.address })
+            assertEquals(CourseRegistrationEffect.ShowSnackbar("선택한 위치의 주소를 다시 확인하지 못했어요."), effects.last())
+            effects.clear()
+        }
+        coEvery { location.reverseGeocode(b) } returns CourseLocationSuggestion("b", "", "학교 앞", b, CourseLocationKind.PLACE)
+        choose()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.canFinishMap)
+        assertEquals("도착", vm.uiState.value.waypoints.last().name)
+        assertEquals("학교 앞", vm.uiState.value.waypoints.last().address)
+        assertEquals(valid, vm.uiState.value.route)
+        recorder.cancel()
+    }
+
+    @Test
+    fun `검색 이력을 기록하는 도중 닫으면 늦게 끝난 저장이 지도와 검색어를 바꾸지 않는다`() = runTest(dispatcher) {
+        val item = CourseLocationSuggestion("id", "체육관", "신호로", a, CourseLocationKind.PLACE)
+        coEvery { location.search("체육") } returns CourseLocationSearchResult(places = listOf(item))
+        val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { location.saveRecent(item) } coAnswers {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { pending.await() }
+        }
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.SearchKeywordChanged("체육"))
+        vm.onIntent(CourseRegistrationIntent.SearchSubmitted)
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.SearchSuggestionSelected("id"))
+        runCurrent()
+        assertTrue(vm.uiState.value.isMapPointLoading)
+        coVerify(exactly = 1) { location.saveRecent(item) }
+        vm.onIntent(CourseRegistrationIntent.SearchVisibilityChanged(false))
+        runCurrent()
+        val closed = vm.uiState.value
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(closed.mapCenterGeneration, vm.uiState.value.mapCenterGeneration)
+        assertEquals(closed.searchKeyword, vm.uiState.value.searchKeyword)
+        assertEquals(closed.mapCenter, vm.uiState.value.mapCenter)
+        assertFalse(vm.uiState.value.isMapPointLoading)
+        assertFalse(vm.uiState.value.isSearchVisible)
+    }
+
+    @Test
+    fun `주소를 받지 못한 상태에서 위치 선택을 눌러도 출발지와 도착지를 생성하지 않는다`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.TutorialCompleted)
+        advanceUntilIdle()
+        val answer = kotlinx.coroutines.CompletableDeferred<CourseLocationSuggestion?>()
+        coEvery { location.reverseGeocode(a) } coAnswers { answer.await() }
+        vm.onIntent(CourseRegistrationIntent.MapCenterChanged(a))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isPendingAddressLoading)
+        vm.onIntent(CourseRegistrationIntent.MapPointSelected(a))
+        assertTrue(vm.uiState.value.waypoints.isEmpty())
+        answer.complete(CourseLocationSuggestion("p", "길", " ", a, CourseLocationKind.PLACE))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isPendingAddressLoading)
+        assertNull(vm.uiState.value.pendingSuggestion)
+        val effects = mutableListOf<CourseRegistrationEffect>()
+        val recorder = launch { vm.effect.toList(effects) }
+        runCurrent()
+        vm.onIntent(CourseRegistrationIntent.MapPointSelected(a))
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.waypoints.isEmpty())
+        assertEquals(CourseRegistrationEffect.ShowSnackbar("주소를 확인할 수 없습니다"), effects.single())
+        recorder.cancel()
+    }
+
     private fun viewModel(): CourseRegistrationViewModel = CourseRegistrationViewModel(
         getAuthSession = auth,
         completeCourseTutorial = CompleteCourseTutorialUseCase(member),
@@ -843,4 +1300,58 @@ class CourseRegistrationViewModelTest {
         cautionInput = CourseInputSpec(false, maxLength = 100, placeholder = "주의사항"),
         descriptionInput = CourseInputSpec(true, minLength = 1, maxLength = 200, placeholder = "설명"),
     )
+
+    @Test
+    fun `양식을 기다리는 중 받은 입력은 유지하고 아직 확인하지 못한 유형과 폐기된 코드는 저장하지 않는다`() = runTest(dispatcher) {
+        val form = CompletableDeferred<CourseRegistrationForm>()
+        coEvery { registration.getRegistrationForm() } coAnswers { form.await() }
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.TutorialCompleted)
+        advanceUntilIdle()
+        assertEquals(CourseRegistrationFormLoadState.Loading, vm.uiState.value.formLoadState)
+        vm.onIntent(CourseRegistrationIntent.CategorySelected("old"))
+        vm.onIntent(CourseRegistrationIntent.PracticeTypeToggled("turn"))
+        vm.onIntent(CourseRegistrationIntent.CautionChanged("천천히"))
+        vm.onIntent(CourseRegistrationIntent.DescriptionChanged("공원 옆 도로"))
+        vm.onIntent(CourseRegistrationIntent.SubmitClicked)
+        runCurrent()
+        assertNull(vm.uiState.value.selectedCategoryCode)
+        assertTrue(vm.uiState.value.selectedPracticeTypeCodes.isEmpty())
+        assertFalse(vm.uiState.value.canSubmit)
+
+        form.complete(sampleForm())
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.CategorySelected("old"))
+        vm.onIntent(CourseRegistrationIntent.PracticeTypeToggled("retired"))
+        assertEquals("basic", vm.uiState.value.selectedCategoryCode)
+        assertTrue(vm.uiState.value.selectedPracticeTypeCodes.isEmpty())
+        vm.onIntent(CourseRegistrationIntent.PracticeTypeToggled("turn"))
+        advanceUntilIdle()
+        assertEquals(listOf("turn"), vm.uiState.value.selectedPracticeTypeCodes)
+        assertEquals("천천히", vm.uiState.value.caution)
+        assertEquals("공원 옆 도로", vm.uiState.value.description)
+        assertFalse(vm.uiState.value.canSubmit)
+        coVerify(exactly = 0) { registration.registerCourse(any()) }
+        coVerify(exactly = 1) { registration.getRegistrationForm() }
+    }
+
+    @Test
+    fun `등록 가능한 연습 유형이 없는 양식에서는 임의 항목을 선택하거나 등록할 수 없다`() = runTest(dispatcher) {
+        coEvery { registration.getRegistrationForm() } returns sampleForm().copy(categories = emptyList())
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.TutorialCompleted)
+        advanceUntilIdle()
+        vm.onIntent(CourseRegistrationIntent.CategorySelected("basic"))
+        vm.onIntent(CourseRegistrationIntent.PracticeTypeToggled("parking"))
+        assertEquals(emptyList<CoursePracticeCategory>(), vm.uiState.value.registrationForm?.categories)
+        assertNull(vm.uiState.value.selectedCategoryCode)
+        assertTrue(vm.uiState.value.selectedPracticeTypeCodes.isEmpty())
+        assertFalse(vm.uiState.value.canSubmit)
+        vm.onIntent(CourseRegistrationIntent.SubmitClicked)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { registration.registerCourse(any()) }
+    }
+
 }
