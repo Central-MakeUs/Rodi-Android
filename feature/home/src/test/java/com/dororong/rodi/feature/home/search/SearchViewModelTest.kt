@@ -321,6 +321,118 @@ class SearchViewModelTest {
         assertEquals(SearchEffect.NavigatePlace(7), effect.await())
     }
 
+    @Test
+    fun `저장한 지역 검색이 실패하면 다시 시도에서 같은 위치와 필터를 한 번 더 적용한다`() = runTest(dispatcher) {
+        val origin = GeoPoint(37.5, 127.0)
+        val selected = setOf(PracticeType.PARKING)
+        val deps = Dependencies(practiceTypes = selected)
+        val region = requireNotNull(RegionOfficeLocationResolver.find("서울 중구"))
+        coEvery { deps.recentRepository.registerRecentSearch(any()) } returns Unit
+        coEvery { deps.placeRepository.searchPlaces("서울 중구", origin, null, 20, selected) } throws java.io.IOException()
+        val vm = deps.viewModel()
+        vm.initialize(origin)
+        vm.effect.test {
+            vm.onIntent(SearchIntent.RegionSuggestionClicked(region))
+            advanceUntilIdle()
+            assertTrue(awaitItem() is SearchEffect.ShowSnackbar)
+            assertEquals(SearchResultState.Error, vm.uiState.value.resultState)
+            coEvery { deps.placeRepository.searchPlaces("서울 중구", origin, null, 20, selected) } returns
+                CursorPage(listOf(place(71)), false, null, 1)
+            vm.onIntent(SearchIntent.RetryClicked)
+            advanceUntilIdle()
+            assertEquals(SearchEffect.NavigateRegion(region, listOf(place(71))), awaitItem())
+            coVerify(exactly = 2) { deps.placeRepository.searchPlaces("서울 중구", origin, null, 20, selected) }
+            coVerify(exactly = 1) { deps.recentRepository.registerRecentSearch(any()) }
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `최근 검색어 전체 삭제가 실패하면 목록과 삭제 가능 상태를 복구하고 개별 삭제 중복을 막는다`() = runTest(dispatcher) {
+        val recent = listOf(RecentSearch(7, "학교"), RecentSearch(8, "시장"))
+        val deps = Dependencies(recentSearches = recent)
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { deps.recentRepository.deleteAllRecentSearches() } coAnswers {
+            release.await()
+            throw java.io.IOException("offline")
+        }
+        coEvery { deps.recentRepository.deleteRecentSearch(8) } throws java.io.IOException()
+        val vm = deps.viewModel()
+        advanceUntilIdle()
+        vm.effect.test {
+            vm.onIntent(SearchIntent.DeleteAllRecentSearchesClicked)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isDeletingAllRecentSearches)
+            vm.onIntent(SearchIntent.DeleteAllRecentSearchesClicked)
+            vm.onIntent(SearchIntent.DeleteRecentSearchClicked(8))
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(awaitItem() is SearchEffect.ShowSnackbar)
+            assertEquals(recent, vm.uiState.value.recentSearches)
+            assertTrue(!vm.uiState.value.isDeletingAllRecentSearches)
+            coVerify(exactly = 1) { deps.recentRepository.deleteAllRecentSearches() }
+            coVerify(exactly = 0) { deps.recentRepository.deleteRecentSearch(any()) }
+            vm.onIntent(SearchIntent.DeleteRecentSearchClicked(8))
+            advanceUntilIdle()
+            assertTrue(awaitItem() is SearchEffect.ShowSnackbar)
+            assertTrue(vm.uiState.value.deletingRecentSearchIds.isEmpty())
+            assertEquals(recent, vm.uiState.value.recentSearches)
+            coEvery { deps.recentRepository.deleteAllRecentSearches() } returns Unit
+            vm.onIntent(SearchIntent.DeleteAllRecentSearchesClicked)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.recentSearches.isEmpty())
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `검색 기록 조회 실패 후 장소를 선택하면 재조회 오류가 이동을 가리지 않는다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        coEvery { deps.recentRepository.getRecentSearches() } throws java.io.IOException()
+        coEvery { deps.recentRepository.registerRecentSearch(any()) } returns Unit
+        val vm = deps.viewModel()
+        vm.effect.test {
+            advanceUntilIdle()
+            assertTrue(awaitItem() is SearchEffect.ShowSnackbar)
+            assertTrue(!vm.uiState.value.isRecentSearchesLoading)
+            vm.onIntent(SearchIntent.PlaceSuggestionClicked(suggestion(8)))
+            advanceUntilIdle()
+            assertEquals(SearchEffect.NavigatePlace(8L), awaitItem())
+            coVerify(exactly = 2) { deps.recentRepository.getRecentSearches() }
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `다음 추천 조회가 실패하면 결과를 보존하고 재시도 성공 뒤에는 마지막 페이지를 다시 요청하지 않는다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        coEvery { deps.placeRepository.relatedSearch("시장", null, 20) } returns
+            related(places = listOf(suggestion(7)), hasNext = true, nextCursor = "c")
+        coEvery { deps.placeRepository.relatedSearch("시장", "c", 20) } throws java.io.IOException()
+        val vm = deps.viewModel()
+        vm.initialize(GeoPoint(37.5, 127.0))
+        vm.onIntent(SearchIntent.QueryChanged("시장"))
+        advanceUntilIdle()
+        vm.effect.test {
+            vm.onIntent(SearchIntent.ListEndReached)
+            vm.onIntent(SearchIntent.ListEndReached)
+            advanceUntilIdle()
+            assertTrue(awaitItem() is SearchEffect.ShowSnackbar)
+            assertTrue(!vm.uiState.value.isNextPageLoading)
+            assertEquals(listOf(7L), vm.uiState.value.places.map { it.placeId })
+            coEvery { deps.placeRepository.relatedSearch("시장", "c", 20) } returns
+                related(places = listOf(suggestion(7), suggestion(9)))
+            vm.onIntent(SearchIntent.ListEndReached)
+            advanceUntilIdle()
+            vm.onIntent(SearchIntent.ListEndReached)
+            advanceUntilIdle()
+            assertEquals(listOf(7L, 9L), vm.uiState.value.places.map { it.placeId })
+            coVerify(exactly = 2) { deps.placeRepository.relatedSearch("시장", "c", 20) }
+            expectNoEvents()
+        }
+    }
+
+
     private class Dependencies(
         recentSearches: List<RecentSearch> = emptyList(),
         practiceTypes: Set<PracticeType> = emptySet(),

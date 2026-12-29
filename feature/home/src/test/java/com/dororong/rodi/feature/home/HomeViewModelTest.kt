@@ -1831,6 +1831,409 @@ class HomeViewModelTest {
         coVerify(exactly = 0) { deps.saveActiveSession(any()) }
     }
 
+    @Test
+    fun `로그인 상태에서 위치가 준비되지 않은 검색은 막고 준비 후 원래 좌표와 메뉴 목적지만 전달한다`() = runTest(dispatcher) {
+        val vm = Dependencies().viewModel()
+        val point = GeoPoint(37.51, 127.32)
+        vm.effect.test {
+            vm.onIntent(HomeIntent.SearchClicked(null))
+            assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+            vm.onIntent(HomeIntent.SearchClicked(point))
+            assertEquals(HomeEffect.NavigateSearch(point), awaitItem())
+            vm.onIntent(HomeIntent.RegisterClicked)
+            assertEquals(HomeEffect.NavigateCourseRegistration, awaitItem())
+            vm.onIntent(HomeIntent.MyPageClicked)
+            assertEquals(HomeEffect.NavigateMyPage, awaitItem())
+            expectNoEvents()
+        }
+        assertNull(vm.uiState.value.pendingAction)
+    }
+
+    @Test
+    fun `홈에서 복구를 취소하면 늦게 누른 확인으로 인증 정보를 재사용하거나 원래 화면을 열지 않는다`() = runTest(dispatcher) {
+        val deps = Dependencies(loggedIn = false)
+        coEvery { deps.loginWithKakao("fixture") } returns Result.success(LoginResult.WithdrawalPending(null, null))
+        val vm = deps.viewModel()
+        vm.effect.test {
+            vm.onIntent(HomeIntent.RegisterClicked)
+            advanceUntilIdle()
+            vm.onIntent(HomeIntent.KakaoLoginSucceeded("fixture"))
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.hasPendingRestore)
+            vm.onIntent(HomeIntent.AccountRestoreDismissed)
+            vm.onIntent(HomeIntent.AccountRestoreClicked)
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.hasPendingRestore)
+            assertFalse(vm.uiState.value.isRestoreInProgress)
+            assertFalse(vm.uiState.value.isLoginInProgress)
+            assertNull(vm.uiState.value.pendingAction)
+            coVerify(exactly = 0) { deps.restoreWithKakao(any()) }
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `장소 상세를 불러오지 못하면 진입 지점별로 지도를 복원하고 실패한 장소로 이동하지 않는다`() = runTest(dispatcher) {
+        for ((origin, expected) in listOf(HomeDetailOrigin.Map to HomeSurfaceState.Navigation,
+            HomeDetailOrigin.List to HomeSurfaceState.PartialList)) {
+            val deps = Dependencies()
+            coEvery { deps.getDetail(31L) } returns Result.failure(java.io.IOException("offline"))
+            val vm = deps.viewModel()
+            vm.effect.test {
+                vm.onIntent(HomeIntent.PlaceClicked(31L, origin))
+                advanceUntilIdle()
+                assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+                val state = vm.uiState.value
+                assertEquals(expected, state.surfaceState)
+                assertNull(state.selectedPlace)
+                assertNull(state.selectedPlaceId)
+                assertNull(state.detailOrigin)
+                assertFalse(state.isDetailLoading)
+                vm.onIntent(HomeIntent.NaviAppSelected(NaviApp.KAKAOMAP, true, true))
+                advanceUntilIdle()
+                expectNoEvents()
+                coVerify(exactly = 0) { deps.setNaviAlways(any()) }
+            }
+        }
+    }
+
+    @Test
+    fun `다음 목록 조회 실패 후 직전 커서를 유지하고 대기 중 중복 요청을 보내지 않는다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        coEvery { deps.getPlaces(query(), null, 20) } returns Result.success(CursorPage(listOf(summary(1)), true, "c2", 2))
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { deps.refreshPlaces(query(), "c2", 20) } coAnswers {
+            release.await()
+            Result.failure(java.io.IOException("offline"))
+        }
+        val vm = deps.viewModel()
+        vm.effect.test {
+            vm.onIntent(HomeIntent.ViewportSettled(query()))
+            advanceUntilIdle()
+            vm.onIntent(HomeIntent.ListEndReached)
+            vm.onIntent(HomeIntent.ListEndReached)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isNextPageLoading)
+            vm.onIntent(HomeIntent.ListEndReached)
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+            coVerify(exactly = 1) { deps.refreshPlaces(query(), "c2", 20) }
+            assertEquals("c2", vm.uiState.value.nextCursor)
+            assertEquals(listOf(1L), vm.uiState.value.places.map { it.id })
+            assertFalse(vm.uiState.value.isNextPageLoading)
+            coEvery { deps.refreshPlaces(query(), "c2", 20) } returns Result.success(
+                CursorPage(listOf(summary(2)), false, null, 2))
+            vm.onIntent(HomeIntent.ListEndReached)
+            advanceUntilIdle()
+            assertEquals(listOf(1L, 2L), vm.uiState.value.places.map { it.id })
+            assertFalse(vm.uiState.value.hasNextPage)
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `로그인이 만료된 뒤 북마크하면 서버 변경 없이 인증 요청만 남긴다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        coEvery { deps.getDetail(19L) } returns Result.success(parkingNavigationPlace())
+        val vm = deps.viewModel()
+        vm.onIntent(HomeIntent.PlaceClicked(19L, HomeDetailOrigin.Map))
+        advanceUntilIdle()
+        coEvery { deps.authSession() } returns AuthSession(false, false)
+        vm.onIntent(HomeIntent.BookmarkClicked)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { deps.setBookmark(any(), any()) }
+        assertEquals(PendingHomeAction.ToggleBookmark, vm.uiState.value.pendingAction)
+        assertFalse(vm.uiState.value.isBookmarkUpdating)
+    }
+
+    @Test
+    fun `설치 선택과 실행 선택을 구분하고 항상 사용을 고를 때만 앱 선택을 기억한다`() = runTest(dispatcher) {
+        for (always in listOf(true, false)) {
+            val deps = Dependencies()
+            val place = navigationPlace()
+            coEvery { deps.getDetail(place.id) } returns Result.success(place)
+            val vm = deps.viewModel()
+            vm.effect.test {
+                vm.onIntent(HomeIntent.PlaceClicked(place.id, HomeDetailOrigin.Map))
+                advanceUntilIdle()
+                vm.onIntent(HomeIntent.NaviAppInstallSelected(NaviApp.KAKAONAVI))
+                assertEquals(HomeEffect.OpenNaviInstallPage(NaviApp.KAKAONAVI), awaitItem())
+                coVerify(exactly = 0) { deps.saveActiveSession(any()) }
+                vm.onIntent(HomeIntent.NaviAppSelected(NaviApp.KAKAONAVI, always, true))
+                advanceUntilIdle()
+                coVerify(exactly = if (always) 1 else 0) { deps.setNaviAlways(NaviApp.KAKAONAVI) }
+                assertEquals(HomeEffect.LaunchKakaoNavi(place), awaitItem())
+                assertEquals(place.id, vm.uiState.value.activePracticeSession?.placeId)
+                expectNoEvents()
+            }
+        }
+    }
+
+
+
+    @Test
+    fun `이전 장소 북마크 실패가 현재 장소의 저장 표시를 해제하지 않고 취소 수는 음수가 되지 않는다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        val a = HomePreviewData.parkingDetail.copy(id = 130, isBookmarked = false)
+        val b = a.copy(id = 131, isBookmarked = true, bookmarkCount = 0)
+        val old = CompletableDeferred<Result<Unit>>()
+        val current = CompletableDeferred<Result<Unit>>()
+        coEvery { deps.getDetail(a.id) } returns Result.success(a)
+        coEvery { deps.getDetail(b.id) } returns Result.success(b)
+        coEvery { deps.setBookmark(a, true) } coAnswers { old.await() }
+        coEvery { deps.setBookmark(b, false) } coAnswers { current.await() }
+        val vm = deps.viewModel()
+        vm.onIntent(HomeIntent.BookmarkClicked)
+        runCurrent()
+        coVerify(exactly = 0) { deps.setBookmark(any(), any()) }
+        for (place in listOf(a, b)) {
+            vm.onIntent(HomeIntent.PlaceClicked(place.id, HomeDetailOrigin.List))
+            runCurrent()
+            vm.onIntent(HomeIntent.BookmarkClicked)
+            runCurrent()
+            assertTrue(vm.uiState.value.isBookmarkUpdating)
+            vm.onIntent(HomeIntent.BookmarkClicked)
+            runCurrent()
+        }
+        old.complete(Result.failure(IllegalStateException("이전 요청")))
+        runCurrent()
+        assertEquals(b, vm.uiState.value.selectedPlace)
+        assertTrue(vm.uiState.value.isBookmarkUpdating)
+        current.complete(Result.success(Unit))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isBookmarkUpdating)
+        assertEquals(b.copy(isBookmarked = false), vm.uiState.value.selectedPlace)
+        coVerify(exactly = 1) { deps.setBookmark(a, true) }
+        coVerify(exactly = 1) { deps.setBookmark(b, false) }
+    }
+
+    @Test
+    fun `세션 확인을 기다리는 중 두 번 북마크해도 서버 저장과 카운트 증가는 한 번이다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        val place = HomePreviewData.parkingDetail.copy(id = 44, isBookmarked = false, bookmarkCount = 5)
+        coEvery { deps.getDetail(place.id) } returns Result.success(place)
+        coEvery { deps.setBookmark(place, true) } returns Result.success(Unit)
+        val vm = deps.viewModel()
+        vm.onIntent(HomeIntent.PlaceClicked(place.id, HomeDetailOrigin.Map))
+        advanceUntilIdle()
+        val auth = CompletableDeferred<AuthSession>()
+        coEvery { deps.authSession() } coAnswers { auth.await() }
+        repeat(2) {
+            vm.onIntent(HomeIntent.BookmarkClicked)
+            runCurrent()
+        }
+        coVerify(exactly = 0) { deps.setBookmark(any(), any()) }
+        auth.complete(AuthSession(true, false))
+        advanceUntilIdle()
+        assertEquals(6, vm.uiState.value.selectedPlace?.bookmarkCount)
+        coVerify(exactly = 1) { deps.setBookmark(place, true) }
+    }
+
+    @Test
+    fun `세션이 만료되어 보류한 북마크는 재로그인 뒤 한 번 처리하고 팝업을 닫으면 대기 상태를 비운다`() = runTest(dispatcher) {
+        val deps = Dependencies()
+        val place = parkingNavigationPlace()
+        coEvery { deps.getDetail(place.id) } returns Result.success(place)
+        coEvery { deps.setBookmark(place, true) } returns Result.success(Unit)
+        coEvery { deps.loginWithKakao("fixture") } returns Result.success(LoginResult.Success(isOnboarded = true, nickname = "연습"))
+        val vm = deps.viewModel()
+        vm.onIntent(HomeIntent.PlaceClicked(place.id, HomeDetailOrigin.List))
+        advanceUntilIdle()
+        coEvery { deps.authSession() } returns AuthSession(false, false)
+        vm.onIntent(HomeIntent.BookmarkClicked)
+        advanceUntilIdle()
+        vm.onIntent(HomeIntent.LoginDismissed)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.pendingAction)
+        coVerify(exactly = 0) { deps.setBookmark(any(), any()) }
+        vm.onIntent(HomeIntent.BookmarkClicked)
+        advanceUntilIdle()
+        coEvery { deps.authSession() } returns AuthSession(true, false)
+        vm.onIntent(HomeIntent.KakaoLoginSucceeded("fixture"))
+        advanceUntilIdle()
+        assertTrue(requireNotNull(vm.uiState.value.selectedPlace).isBookmarked)
+        assertEquals(null, vm.uiState.value.pendingAction)
+        coVerify(exactly = 1) { deps.setBookmark(place, true) }
+    }
+
+    @Test
+    fun `저장한 길찾기 앱을 우선하고 삭제된 앱은 남은 설치 앱으로 대체한다`() = runTest(dispatcher) {
+        data class Case(val saved: NaviApp?, val map: Boolean, val navi: Boolean, val expected: NaviApp?)
+        for (case in listOf(
+            Case(NaviApp.KAKAOMAP, true, true, NaviApp.KAKAOMAP),
+            Case(NaviApp.KAKAONAVI, true, true, NaviApp.KAKAONAVI),
+            Case(NaviApp.KAKAOMAP, false, true, NaviApp.KAKAONAVI),
+            Case(NaviApp.KAKAONAVI, true, false, NaviApp.KAKAOMAP),
+            Case(null, true, true, null),
+            Case(NaviApp.KAKAONAVI, false, false, null),
+        )) {
+            val deps = Dependencies()
+            every { deps.notificationRequested() } returns flowOf(false)
+            coEvery { deps.getNaviAlways() } returns case.saved
+            coEvery { deps.getDetail(19L) } returns Result.success(navigationPlace())
+            val vm = deps.viewModel()
+            vm.onIntent(HomeIntent.PlaceClicked(19L, HomeDetailOrigin.Map))
+            advanceUntilIdle()
+            vm.effect.test {
+                vm.onIntent(HomeIntent.NavigateClicked(case.map, case.navi, false))
+                advanceUntilIdle()
+                assertEquals(case.expected, vm.uiState.value.pendingPracticeNavigation?.app)
+                if (case.expected == null) {
+                    val expected = if (case.map) HomeEffect.ShowNaviPicker(navigationPlace())
+                        else HomeEffect.ShowInstallNaviPicker(navigationPlace())
+                    assertEquals(expected, awaitItem())
+                } else assertTrue(vm.uiState.value.isNotificationPermissionRationaleVisible)
+                expectNoEvents()
+            }
+            coVerify(exactly = 0) { deps.saveActiveSession(any()) }
+        }
+    }
+
+    @Test
+    fun `실패를 알린 뒤 취소한 인증 요청은 늦은 성공으로 코스 등록을 다시 열지 않는다`() = runTest(dispatcher) {
+        val deps = Dependencies(loggedIn = false)
+        val response = CompletableDeferred<Result<LoginResult>>()
+        coEvery { deps.loginWithKakao("slow") } coAnswers { response.await() }
+        coEvery { deps.loginWithKakao("offline") } returns Result.failure(java.io.IOException())
+        val vm = deps.viewModel()
+        vm.effect.test {
+            vm.onIntent(HomeIntent.RegisterClicked)
+            advanceUntilIdle()
+            vm.onIntent(HomeIntent.KakaoLoginFailed("연결 실패"))
+            advanceUntilIdle()
+            assertEquals(HomeEffect.ShowSnackbar("연결 실패"), awaitItem())
+            vm.onIntent(HomeIntent.KakaoLoginSucceeded("offline"))
+            advanceUntilIdle()
+            assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+            assertFalse(vm.uiState.value.isLoginInProgress)
+            vm.onIntent(HomeIntent.KakaoLoginSucceeded("slow"))
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isLoginInProgress)
+            vm.onIntent(HomeIntent.KakaoLoginSucceeded("slow"))
+            vm.onIntent(HomeIntent.KakaoLoginFailed("사용자 취소"))
+            response.complete(Result.success(LoginResult.Success(isOnboarded = true, nickname = "가")))
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingAction)
+            assertFalse(vm.uiState.value.isLoginInProgress)
+            expectNoEvents()
+        }
+        coVerify(exactly = 1) { deps.loginWithKakao("slow") }
+    }
+
+    @Test
+    fun `계정 복구 실패 후 같은 창에서 재시도할 수 있고 응답 대기 중 추가 확인은 무시한다`() = runTest(dispatcher) {
+        val deps = Dependencies(loggedIn = false)
+        val response = CompletableDeferred<Result<AccountRestoreResult>>()
+        coEvery { deps.loginWithKakao("local") } returns Result.success(LoginResult.WithdrawalPending(null, null))
+        var attempts = 0
+        coEvery { deps.restoreWithKakao("local") } coAnswers {
+            if (++attempts == 1) Result.failure(java.io.IOException()) else response.await()
+        }
+        val vm = deps.viewModel()
+        vm.onIntent(HomeIntent.RegisterClicked)
+        advanceUntilIdle()
+        vm.onIntent(HomeIntent.KakaoLoginSucceeded("local"))
+        advanceUntilIdle()
+        vm.effect.test {
+            vm.onIntent(HomeIntent.AccountRestoreClicked)
+            advanceUntilIdle()
+            assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+            assertFalse(vm.uiState.value.isRestoreInProgress)
+            assertTrue(vm.uiState.value.hasPendingRestore)
+            vm.onIntent(HomeIntent.AccountRestoreClicked)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isRestoreInProgress)
+            vm.onIntent(HomeIntent.AccountRestoreClicked)
+            response.complete(Result.success(AccountRestoreResult.Restored(isOnboarded = true, nickname = "가")))
+            advanceUntilIdle()
+            assertEquals(HomeEffect.NavigateCourseRegistration, awaitItem())
+            assertFalse(vm.uiState.value.hasPendingRestore)
+            assertEquals(2, attempts)
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun `방문과 미방문 등록이 실패하면 선택을 다시 허용하고 기록과 정리를 먼저 하지 않는다`() = runTest(dispatcher) {
+        for (answer in listOf(HomeIntent.PracticeVisitedAnswered, HomeIntent.PracticeNotVisitedAnswered)) {
+            val deps = Dependencies(clockAt("2026-08-15T00:10:00Z"))
+            val session = activeSession(Instant.parse("2026-08-15T00:00:00Z"))
+            val wait = CompletableDeferred<Result<Practice>>()
+            coEvery { deps.getActiveSession() } returns session
+            coEvery { deps.registerPractice(session.placeId) } coAnswers { wait.await() }
+            val vm = deps.viewModel()
+            vm.onIntent(HomeIntent.AppResumed)
+            advanceUntilIdle()
+            vm.effect.test {
+                vm.onIntent(answer)
+                advanceUntilIdle()
+                assertTrue(vm.uiState.value.isPracticeActionInProgress)
+                vm.onIntent(HomeIntent.PracticeNotVisitedAnswered)
+                vm.onIntent(HomeIntent.PracticeVisitedAnswered)
+                vm.onIntent(HomeIntent.PracticeStopClicked)
+                wait.complete(Result.failure(java.io.IOException()))
+                advanceUntilIdle()
+                assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+                assertFalse(vm.uiState.value.isPracticeActionInProgress)
+                assertEquals(session.placeId, vm.uiState.value.activePracticeSession?.placeId)
+                expectNoEvents()
+            }
+            coVerify(exactly = 1) { deps.registerPractice(session.placeId) }
+            coVerify(exactly = 0) { deps.recordPracticeVisit(any(), any()) }
+            coVerify(exactly = 0) { deps.clearActiveSession() }
+        }
+    }
+
+    @Test
+    fun `인증 거리는 같은 장소의 유효 측정만 반올림하고 누락이나 다른 코스나 읽기 오류에는 보내지 않는다`() = runTest(dispatcher) {
+        val session = activeSession(Instant.parse("2026-08-15T00:00:00Z"), practiceId = 77L, isArrivalConfirmed = true)
+        val driving = DrivingSession("fixture", session.placeId, session.placeName, GeoPoint(37.5,127.0),
+            1000, 0L, 1000L, 412.6, DrivingSessionStatus.ARRIVED)
+        for ((samples, expected) in listOf(
+            flowOf(driving) to 413,
+            flowOf(driving.copy(placeId = 95)) to null,
+            flowOf(null) to null,
+            kotlinx.coroutines.flow.flow<DrivingSession?> { throw java.io.IOException() } to null,
+        )) {
+            val deps = Dependencies(clockAt("2026-08-15T00:10:00Z"))
+            coEvery { deps.getActiveSession() } returns session
+            every { deps.observeDrivingSession() } returns samples
+            val vm = deps.viewModel()
+            vm.onIntent(HomeIntent.AppResumed)
+            advanceUntilIdle()
+            vm.onIntent(HomeIntent.PracticeVisitedAnswered)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { deps.recordPracticeVisit(77L, expected) }
+            coVerify(exactly = 0) { deps.registerPractice(any()) }
+            assertNull(vm.uiState.value.activePracticeSession)
+        }
+    }
+
+    @Test
+    fun `미방문 정리에 실패하면 사유 화면을 열지 않고 기존 번호로 다시 시도한다`() = runTest(dispatcher) {
+        val deps = Dependencies(clockAt("2026-08-15T00:10:00Z"))
+        val session = activeSession(Instant.parse("2026-08-15T00:00:00Z"), practiceId = 84L)
+        coEvery { deps.getActiveSession() } returns session
+        coEvery { deps.clearActiveSession() } throws java.io.IOException()
+        val vm = deps.viewModel()
+        vm.onIntent(HomeIntent.AppResumed)
+        advanceUntilIdle()
+        vm.effect.test {
+            vm.onIntent(HomeIntent.PracticeNotVisitedAnswered)
+            advanceUntilIdle()
+            assertTrue(awaitItem() is HomeEffect.ShowSnackbar)
+            assertEquals(84L, vm.uiState.value.activePracticeSession?.practiceId)
+            assertFalse(vm.uiState.value.isPracticeActionInProgress)
+            coEvery { deps.clearActiveSession() } returns Unit
+            vm.onIntent(HomeIntent.PracticeNotVisitedAnswered)
+            advanceUntilIdle()
+            assertEquals(HomeEffect.OpenPracticeSkipReason(84L), awaitItem())
+            expectNoEvents()
+        }
+        coVerify(exactly = 0) { deps.registerPractice(any()) }
+    }
+
 }
 
 private class Dependencies(

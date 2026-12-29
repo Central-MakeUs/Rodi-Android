@@ -728,6 +728,9 @@ fun HomeScreen(
         kakaoMap,
         state.surfaceState,
         selectedDetailPlaceId,
+        if (state.selectedPlace?.type == PlaceType.PARKING) {
+            state.coordinates.firstOrNull { it.id == selectedDetailPlaceId }?.point
+        } else null,
         state.selectedRoute,
         mapContentBottomPaddingPx,
         colors,

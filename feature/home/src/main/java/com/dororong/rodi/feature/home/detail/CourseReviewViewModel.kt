@@ -42,6 +42,8 @@ class CourseReviewViewModel @Inject constructor(
     private val handledCreatedReviews = mutableSetOf<OptimisticReviewKey>()
     private val optimisticCountTargets = mutableMapOf<OptimisticReviewKey, Long>()
     private val optimisticRecommendTargets = mutableMapOf<OptimisticReviewKey, Long>()
+    // 현재 상세 조회 중 완료된 차단을 먼저 시작된 페이지 응답에도 적용한다.
+    private val blockedInCurrentLoad = mutableSetOf<Long>()
     private val reportedReviewIds = mutableSetOf<Long>()
 
     init {
@@ -76,6 +78,7 @@ class CourseReviewViewModel @Inject constructor(
         val current = _uiState.value
         if (current.placeId == placeId && current.isLoading) return
 
+        blockedInCurrentLoad.clear()
         summaryJob?.cancel()
         cancelReviewPageLoads()
         summaryJob = viewModelScope.launch {
@@ -216,6 +219,7 @@ class CourseReviewViewModel @Inject constructor(
     }
 
     fun excludeMemberReviews(memberId: Long) {
+        blockedInCurrentLoad += memberId
         _uiState.update {
             it.copy(
                 latestReviews = it.latestReviews.filterNot { review -> review.memberId == memberId },
@@ -232,6 +236,11 @@ class CourseReviewViewModel @Inject constructor(
         optimisticReviews.keys
             .filter { it.reviewId == reviewId && (placeId == null || it.placeId == placeId) }
             .forEach(optimisticReviews::remove)
+        if (removedReview != null && placeId != null) {
+            optimisticCountTargets.keys.filter { it.placeId == placeId && it.reviewId != reviewId }.forEach { key ->
+                optimisticCountTargets[key] = (optimisticCountTargets.getValue(key) - 1).coerceAtLeast(0)
+            }
+        }
         optimisticCountTargets.keys
             .filter { it.reviewId == reviewId && (placeId == null || it.placeId == placeId) }
             .forEach(optimisticCountTargets::remove)
@@ -377,7 +386,7 @@ class CourseReviewViewModel @Inject constructor(
         val leveled = networkReviews.map { it.copy(memberLevel = it.memberLevel ?: level) }
         return (pending + leveled)
             .distinctBy(Review::reviewId)
-            .filterNot { it.reviewId in reportedReviewIds }
+            .filterNot { it.reviewId in reportedReviewIds || it.memberId in blockedInCurrentLoad }
     }
 
     private fun Review.matches(other: Review): Boolean =
