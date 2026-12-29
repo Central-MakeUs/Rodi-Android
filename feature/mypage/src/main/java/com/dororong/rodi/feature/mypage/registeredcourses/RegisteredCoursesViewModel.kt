@@ -9,6 +9,7 @@ import com.dororong.rodi.core.domain.usecase.course.GetMyRegisteredCoursesUseCas
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,15 +49,24 @@ class RegisteredCoursesViewModel @Inject constructor(
     fun selectFilter(filter: RegisteredCourseFilter) {
         if (selectedFilter == filter) return
         loadJob?.cancel()
-        appendJob?.cancel()
+        cancelAppend()
         selectedFilter = filter
         val page = pages[filter]
         publish(page ?: RegisteredCoursePage(isLoading = true))
         if (page == null || !page.loaded) loadInitial(filter)
     }
 
+    private fun cancelAppend() {
+        appendJob?.cancel()
+        appendJob = null
+        pages[selectedFilter]?.takeIf { it.isLoadingMore }?.let {
+            pages[selectedFilter] = it.copy(isLoadingMore = false)
+        }
+    }
+
     fun loadInitial(filter: RegisteredCourseFilter = selectedFilter) {
         loadJob?.cancel()
+        cancelAppend()
         selectedFilter = filter
         val current = pages[filter].orEmpty().copy(
             items = emptyList(),
@@ -104,7 +114,9 @@ class RegisteredCoursesViewModel @Inject constructor(
         pages[filter] = current.copy(isLoadingMore = true, appendErrorMessage = null)
         publish(pages.getValue(filter))
         appendJob = viewModelScope.launch {
-            getMyRegisteredCourses(status = filter.status, cursor = cursor, size = PAGE_SIZE)
+            val result = getMyRegisteredCourses(status = filter.status, cursor = cursor, size = PAGE_SIZE)
+            if (!isActive) return@launch
+            result
                 .onSuccess { page ->
                     // current가 아니라 최신 스냅샷을 기준으로 병합한다. 요청이 도는 동안 삭제가
                     // 끝나면 current.items에는 지운 항목이 남아있어, 그걸 기준으로 합치면
