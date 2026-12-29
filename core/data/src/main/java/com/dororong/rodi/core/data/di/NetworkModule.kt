@@ -12,6 +12,7 @@ import com.dororong.rodi.core.data.source.remote.api.PracticeApi
 import com.dororong.rodi.core.data.source.remote.api.RecentSearchApi
 import com.dororong.rodi.core.data.source.remote.api.ReviewApi
 import com.dororong.rodi.core.data.source.remote.network.AuthHeaderInterceptor
+import com.dororong.rodi.core.data.source.remote.network.HttpStatusInterceptor
 import com.dororong.rodi.core.data.source.remote.network.TokenAuthenticator
 import dagger.Module
 import dagger.Provides
@@ -21,7 +22,6 @@ import kotlinx.serialization.json.Json
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
@@ -39,24 +39,14 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient {
-        val logging = HttpLoggingInterceptor().apply {
-            redactHeader("Authorization")
-            redactHeader("Cookie")
-            redactHeader("Set-Cookie")
-            level = if (BuildConfig.DEBUG) {
-                HttpLoggingInterceptor.Level.BASIC
-            } else {
-                HttpLoggingInterceptor.Level.NONE
-            }
-        }
         val builder = OkHttpClient.Builder()
         if (BuildConfig.DEBUG) {
             // MockResponseRegistry.enabled가 true고 경로가 등록돼 있을 때만 가로챈다. 서버에
             // 아직 없는 API를 화면에서 미리 확인할 때 쓴다 — 릴리스에는 아예 붙지 않는다.
             builder.addInterceptor(MockResponseInterceptor())
+            builder.addInterceptor(HttpStatusInterceptor())
         }
         return builder
-            .addInterceptor(logging)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
