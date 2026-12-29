@@ -14,7 +14,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +63,8 @@ fun RodiPopupMenu(
         RodiPopupMenuContent(items, onSelect, modifier, menuWidth)
         return
     }
-    val positionProvider = remember { BelowAnchorEndAlignedPositionProvider() }
     Popup(
-        popupPositionProvider = positionProvider,
+        popupPositionProvider = BelowAnchorEndAlignedPositionProvider,
         onDismissRequest = onDismissRequest,
     ) {
         RodiPopupMenuContent(items, onSelect, modifier, menuWidth)
@@ -110,8 +108,8 @@ private fun RodiPopupMenuContent(
 private val MenuDefaultWidth = 75.dp
 private val MenuShape = RoundedCornerShape(2.dp)
 
-/** 앵커 바로 아래, 오른쪽 끝을 맞춰 띄운다. 화면 밖으로 나가면 안쪽으로 당긴다. */
-private class BelowAnchorEndAlignedPositionProvider : PopupPositionProvider {
+/** 앵커 바로 아래, 읽기 방향의 끝을 맞춰 띄운다. 화면 밖으로 나가면 안쪽으로 당긴다. */
+object BelowAnchorEndAlignedPositionProvider : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,

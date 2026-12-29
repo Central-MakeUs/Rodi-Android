@@ -1006,6 +1006,138 @@ class EntryViewModelTest {
         assertTrue(viewModel.isCareerStepValid)
     }
 
+    @Test
+    fun `복원된 게스트 단계에서 약관 또는 설문을 건너뛰어 보호된 단계에 접근하지 않는다`() = runTest(testDispatcher) {
+        val cases = listOf(
+            Triple(EntryMode.GUEST_BROWSE, EntryProgressStep.CAREER, EntryStep.PRECAUTIONS),
+            Triple(EntryMode.GUEST_BROWSE, EntryProgressStep.PREFERENCE, EntryStep.PRECAUTIONS),
+            Triple(EntryMode.GUEST_BROWSE, EntryProgressStep.NICKNAME, EntryStep.PRECAUTIONS),
+            Triple(EntryMode.GUEST_SIGN_UP, EntryProgressStep.TERMS, EntryStep.NICKNAME),
+            Triple(EntryMode.GUEST_SIGN_UP, EntryProgressStep.TERMS_WEBVIEW, EntryStep.NICKNAME),
+            Triple(EntryMode.GUEST_SIGN_UP, EntryProgressStep.LOCATION, EntryStep.CAREER),
+            Triple(EntryMode.GUEST_SIGN_UP, EntryProgressStep.PRECAUTIONS, EntryStep.CAREER),
+            Triple(EntryMode.GUEST_SIGN_UP, EntryProgressStep.PREFERENCE, EntryStep.PREFERENCE),
+        )
+        for ((mode, stored, expected) in cases) {
+            val vm = testViewModel(mode = mode, savedProgress = EntryProgress(step = stored))
+            advanceUntilIdle()
+            assertEquals(expected, vm.step, "$mode/$stored")
+        }
+    }
+
+    @Test
+    fun `입력과 로그인과 권한과 속도 제한 오류는 즉시 재시도를 막고 전송 실패만 재시도를 제공한다`() = runTest(testDispatcher) {
+        val cases = listOf(
+            Triple(OnboardingSubmissionResult.InvalidProfile, "입력 정보", false),
+            Triple(OnboardingSubmissionResult.AuthenticationRequired, "만료", false),
+            Triple(OnboardingSubmissionResult.Forbidden, "권한", false),
+            Triple(OnboardingSubmissionResult.RateLimited, "잠시 기다린 뒤", false),
+            Triple(OnboardingSubmissionResult.RetryableFailure, "네트워크", true),
+            Triple(OnboardingSubmissionResult.UnexpectedFailure, "네트워크", true),
+        )
+        for ((failure, hint, retry) in cases) {
+            val save = testSaveOnboardingProfileUseCase()
+            val vm = testViewModel(saveOnboardingProfileUseCase = save)
+            coEvery { save.submit(any(), any()) } returns failure
+            advanceUntilIdle()
+            vm.effect.test {
+                prepareSubmission(vm)
+                vm.startOnboardingAnalysis()
+                advanceTimeBy(3000)
+                runCurrent()
+                val notice = awaitItem() as EntryEffect.ShowSubmissionError
+                assertTrue(notice.message.contains(hint))
+                assertEquals(retry, notice.canRetry)
+                assertEquals(null, vm.uiState.value.onboardingAnalysisState)
+                assertEquals(EntryStep.TERMS, vm.step)
+                expectNoEvents()
+            }
+        }
+    }
+
+    @Test
+    fun `서버가 선택 단계를 건너뛰도록 허용하면 경력 답변을 남기고 선호만 지워 제출한다`() = runTest(testDispatcher) {
+        val original = remoteForm()
+        val form = original.copy(steps = listOf(original.steps.first(), original.steps.last().copy(skippable = true)))
+        val getForm = mockk<GetOnboardingFormUseCase> { coEvery { this@mockk() } returns Result.success(form) }
+        val save = testSaveOnboardingProfileUseCase()
+        val vm = testViewModel(getOnboardingFormUseCase = getForm, saveOnboardingProfileUseCase = save,
+            savedProgress = EntryProgress(step = EntryProgressStep.PREFERENCE))
+        coEvery { save.submit(any(), any()) } returns OnboardingSubmissionResult.Submitted
+        advanceUntilIdle()
+        prepareSubmission(vm)
+        vm.togglePracticeSituation(PracticeSituation.PARKING)
+        assertEquals(listOf(PracticeSituation.PARKING), vm.practiceSituations)
+        vm.skipPreference()
+        advanceUntilIdle()
+        assertEquals(DrivingPeriod.MONTHS_1_2, vm.drivingPeriod)
+        assertTrue(vm.practiceSituations.isEmpty())
+        coVerify(exactly = 1) { save.submit(any(), any()) }
+        assertEquals(OnboardingAnalysisState.RESULT, vm.uiState.value.onboardingAnalysisState)
+    }
+
+
+
+    @Test
+    fun `약관 원문에서 돌아오면 개별 동의만 유지하고 닉네임을 다시 편집해도 동의가 초기화되지 않는다`() = runTest(testDispatcher) {
+        val vm = testViewModel()
+        advanceUntilIdle()
+        assertFalse(vm.back())
+        vm.togglePrivacyTerms()
+        vm.openWebView("https://fixture.invalid/privacy")
+        assertTrue(vm.back())
+        assertEquals(EntryStep.TERMS, vm.step)
+        assertTrue(vm.uiState.value.privacyTermsChecked)
+        assertFalse(vm.uiState.value.locationTermsChecked)
+        vm.toggleLocationTerms()
+        vm.openWebView("https://fixture.invalid/location")
+        vm.next()
+        assertEquals(EntryStep.TERMS, vm.step)
+        assertFalse(vm.uiState.value.serviceTermsChecked)
+        vm.toggleServiceTerms()
+        vm.next()
+        val firstNickname = vm.uiState.value.nickname
+        vm.next()
+        assertEquals(EntryStep.CAREER, vm.step)
+        assertTrue(vm.back())
+        assertEquals(EntryStep.NICKNAME, vm.step)
+        assertEquals(firstNickname, vm.uiState.value.nickname)
+        assertTrue(vm.back())
+        assertTrue(vm.uiState.value.locationTermsChecked)
+        assertTrue(vm.uiState.value.privacyTermsChecked)
+        vm.togglePrivacyTerms()
+        assertFalse(vm.uiState.value.privacyTermsChecked)
+        assertTrue(vm.uiState.value.serviceTermsChecked)
+    }
+
+    @Test
+    fun `예전 설문 선택과 알 수 없는 질문을 무시하고 필수 답변이 없으면 제출하지 않는다`() = runTest(testDispatcher) {
+        val original = remoteForm()
+        val required = original.copy(steps = original.steps.map { step ->
+            step.copy(skippable = false, questions = step.questions.map { q ->
+                if (q.code == "drivingGoal") q.copy(required = true) else q
+            })
+        })
+        val getForm = mockk<GetOnboardingFormUseCase> { coEvery { this@mockk() } returns Result.success(required) }
+        val save = testSaveOnboardingProfileUseCase()
+        val vm = testViewModel(getOnboardingFormUseCase = getForm, saveOnboardingProfileUseCase = save,
+            savedProgress = EntryProgress(step = EntryProgressStep.PREFERENCE))
+        advanceUntilIdle()
+        prepareSubmission(vm)
+        val previous = vm.uiState.value.profile
+        vm.selectOption("removed", "NONE")
+        vm.selectOption("drivingPeriod", "UNKNOWN")
+        assertEquals(previous, vm.uiState.value.profile)
+        vm.effect.test {
+            vm.startOnboardingAnalysis()
+            advanceUntilIdle()
+            assertEquals(EntryEffect.ShowSubmissionError("입력 정보를 확인해주세요.", canRetry = false), awaitItem())
+            expectNoEvents()
+        }
+        coVerify(exactly = 0) { save.submit(any(), any()) }
+        assertEquals(EntryStep.PREFERENCE, vm.step)
+    }
+
     private fun remoteForm(): OnboardingForm = localOnboardingForm().let { form ->
         form.copy(steps = form.steps.map { step ->
             step.copy(questions = step.questions.map { question -> question.copy(required = question.code == "drivingPeriod", showWhen = question.showWhen.takeIf {

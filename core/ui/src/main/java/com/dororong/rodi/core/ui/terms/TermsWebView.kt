@@ -3,9 +3,11 @@ package com.dororong.rodi.core.ui.terms
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -18,12 +20,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.dororong.rodi.core.ui.theme.RodiTheme
-import timber.log.Timber
 
 @Composable
 fun TermsWebView(
@@ -44,8 +45,7 @@ fun TermsWebView(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    var loadError by remember(url) { mutableStateOf<String?>(null) }
-    var retryCount by remember(url) { mutableIntStateOf(0) }
+    var load by remember(url) { mutableStateOf(TermsPageLoad()) }
 
     DisposableEffect(view) {
         val activity = view.context.findActivity()
@@ -67,12 +67,11 @@ fun TermsWebView(
         }
     }
 
-    if (loadError != null) {
+    if (load.error != null) {
         TermsWebViewError(
-            message = loadError.orEmpty(),
+            message = load.error.orEmpty(),
             onRetry = {
-                loadError = null
-                retryCount = 0
+                load = load.retry()
             },
             modifier = modifier,
         )
@@ -121,32 +120,58 @@ fun TermsWebView(
 
                         CookieManager.getInstance().setAcceptCookie(true)
 
-                        webViewClient = object : WebViewClient() {
+                        fun clientFor(attempt: Int): WebViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                load = load.started(attempt, url)
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                load = load.finished(attempt, url)
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                errorResponse: WebResourceResponse?,
+                            ) {
+                                super.onReceivedHttpError(view, request, errorResponse)
+                                load = load.httpError(attempt, request?.isForMainFrame == true)
+                            }
+
                             override fun onReceivedError(
                                 view: WebView?,
                                 request: WebResourceRequest?,
                                 error: WebResourceError?
                             ) {
                                 super.onReceivedError(view, request, error)
-                                Timber.e("TermsWebView error: ${error?.description}")
-                                if (request?.isForMainFrame == true) {
-                                    if (retryCount == 0) {
-                                        retryCount = 1
-                                        view?.reload()
-                                    } else {
-                                        loadError = error?.description?.toString() ?: "약관 페이지를 불러오지 못했어요."
-                                    }
+                                if (view == null || view !== webView || attempt != load.attempt) return
+                                val next = load.transportError(
+                                    attempt,
+                                    request?.isForMainFrame == true,
+                                    error?.description?.toString() ?: "네트워크 연결을 확인한 뒤 다시 시도해 주세요.",
+                                )
+                                load = next
+                                if (next.attempt != attempt) {
+                                    // 한 번만 다시 요청하고 이전 콜백은 다음 시도의 상태를 바꾸지 못하게 한다.
+                                    view.webViewClient = clientFor(next.attempt)
+                                    view.reload()
                                 }
                             }
                         }
 
+                        webViewClient = clientFor(load.attempt)
                         loadUrl(url)
                     }
                 },
                 update = { view ->
                     webView = view
-                    if (view.url != url) view.loadUrl(url)
                 },
+            )
+        }
+        if (load.isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center),
+                color = RodiTheme.colors.white,
             )
         }
     }

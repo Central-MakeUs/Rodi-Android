@@ -6,10 +6,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dororong.rodi.core.ui.terms.TermsDocuments
 import com.dororong.rodi.core.ui.theme.RodiTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,5 +52,36 @@ class TermsAgreementContentTest {
         composeRule.onNodeWithText("다음").assertIsEnabled().performClick()
 
         assertTrue(nextClicked)
+    }
+
+    @Test
+    fun `약관별 상세 버튼은 이름으로 구별되고 동의 상태를 바꾸지 않는다`() {
+        val opened = mutableListOf<String>()
+        var toggles = 0
+        composeRule.setContent {
+            RodiTheme {
+                TermsAgreementContent(
+                    service = false,
+                    privacy = false,
+                    location = false,
+                    onAllToggle = { toggles++ },
+                    onServiceToggle = { toggles++ },
+                    onPrivacyToggle = { toggles++ },
+                    onLocationToggle = { toggles++ },
+                    onBack = null,
+                    onNext = {},
+                    onTermsClick = { opened.add(it) },
+                )
+            }
+        }
+        TermsDocuments.ALL.forEach { document ->
+            composeRule.onNodeWithContentDescription("${document.requiredTitle} 상세 보기")
+                .performClick()
+        }
+        composeRule.runOnIdle {
+            assertEquals(TermsDocuments.ALL.map { it.url }, opened)
+            assertEquals(0, toggles)
+        }
+        composeRule.onNodeWithText("다음").assertIsNotEnabled()
     }
 }
