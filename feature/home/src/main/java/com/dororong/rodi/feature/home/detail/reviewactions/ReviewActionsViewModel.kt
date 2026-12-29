@@ -33,16 +33,19 @@ class ReviewActionsViewModel @Inject constructor(
     val uiState: StateFlow<ReviewActionsUiState> = _uiState.asStateFlow()
     private val _effect = Channel<ReviewActionsEffect>(Channel.BUFFERED)
     val effect: Flow<ReviewActionsEffect> = _effect.receiveAsFlow()
+
+    // 같은 후기라도 창을 닫고 다시 열면 이전 조회와 제출 결과를 적용하지 않는다.
     private var formLoadJob: Job? = null
-    private var formLoadGeneration = 0L
+    private var reportGeneration = 0L
 
     fun loadReportForm(reviewId: Long) {
         val current = _uiState.value
         if (current.reportReviewId == reviewId && current.reportForm != null) return
 
+        val generation = ++reportGeneration
         formLoadJob?.cancel()
-        val generation = ++formLoadGeneration
         formLoadJob = viewModelScope.launch {
+            if (generation != reportGeneration) return@launch
             _uiState.update {
                 it.copy(
                     reportReviewId = reviewId,
@@ -57,11 +60,11 @@ class ReviewActionsViewModel @Inject constructor(
             }
             getReportForm()
                 .onSuccess { form ->
-                    if (generation != formLoadGeneration) return@onSuccess
+                    if (generation != reportGeneration) return@onSuccess
                     _uiState.update { it.copy(reportForm = form, isReportFormLoading = false) }
                 }
                 .onFailure { error ->
-                    if (generation != formLoadGeneration) return@onFailure
+                    if (generation != reportGeneration) return@onFailure
                     _uiState.update {
                         it.copy(
                             isReportFormLoading = false,
@@ -102,7 +105,9 @@ class ReviewActionsViewModel @Inject constructor(
         val option = current.selectedOption() ?: return
         if (current.isReportSubmitting || !current.isSubmittable(option)) return
 
+        val generation = reportGeneration
         viewModelScope.launch {
+            if (generation != reportGeneration) return@launch
             _uiState.update { it.copy(isReportSubmitting = true, reportErrorMessage = null) }
             reportReview(
                 reviewId = reviewId,
@@ -111,8 +116,10 @@ class ReviewActionsViewModel @Inject constructor(
                     detail = current.reportDetail.takeIf { option.requiresTextInput },
                 ),
             ).onSuccess {
+                if (generation != reportGeneration) return@onSuccess
                 _uiState.update { it.copy(isReportSubmitting = false, isReportSubmitted = true) }
             }.onFailure { error ->
+                if (generation != reportGeneration) return@onFailure
                 _uiState.update {
                     it.copy(
                         isReportSubmitting = false,
@@ -141,7 +148,7 @@ class ReviewActionsViewModel @Inject constructor(
     }
 
     fun closeReport() {
-        formLoadGeneration++
+        reportGeneration++
         formLoadJob?.cancel()
         formLoadJob = null
         _uiState.update {

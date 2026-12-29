@@ -1,0 +1,10 @@
+{
+  "full": {
+    "type": "검증-type",
+    "lat": 36.135,
+    "lng": 36.145,
+    "name": "검증-name"
+  },
+  "defaults": {},
+  "nullable": {}
+}

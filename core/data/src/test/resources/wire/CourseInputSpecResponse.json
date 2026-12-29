@@ -1,0 +1,12 @@
+{
+  "full": {
+    "required": true,
+    "minLength": 4,
+    "maxLength": 5,
+    "placeholder": "검증-placeholder"
+  },
+  "defaults": {
+    "minLength": null
+  },
+  "nullable": {}
+}

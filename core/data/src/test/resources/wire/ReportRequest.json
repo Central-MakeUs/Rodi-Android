@@ -1,0 +1,10 @@
+{
+  "full": {
+    "reason": "검증-reason",
+    "detail": "검증-detail"
+  },
+  "defaults": {
+    "detail": null
+  },
+  "nullable": {}
+}

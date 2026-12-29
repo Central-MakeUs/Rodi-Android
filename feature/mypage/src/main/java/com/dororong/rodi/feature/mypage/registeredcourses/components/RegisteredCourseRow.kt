@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import com.dororong.rodi.core.domain.model.course.CourseApprovalStatus
 import com.dororong.rodi.core.domain.model.course.RegisteredCourse
+import com.dororong.rodi.core.ui.components.BelowAnchorEndAlignedPositionProvider
 import com.dororong.rodi.core.ui.components.RodiSkeleton
 import com.dororong.rodi.core.ui.theme.RodiTheme
 import com.dororong.rodi.feature.mypage.R
@@ -41,11 +42,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.PopupPositionProvider
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -175,7 +171,7 @@ internal fun RegisteredCoursePopupMenu(
         }
     } else {
         Popup(
-            popupPositionProvider = RegisteredCoursePopupPositionProvider,
+            popupPositionProvider = BelowAnchorEndAlignedPositionProvider,
             onDismissRequest = onDismissRequest,
         ) {
             RegisteredCoursePopupSurface(onDelete = onDelete)
@@ -201,24 +197,6 @@ internal fun RegisteredCoursePopupSurface(onDelete: () -> Unit) {
             .clickable(onClick = onDelete)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
-}
-
-private object RegisteredCoursePopupPositionProvider : PopupPositionProvider {
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        val x = if (layoutDirection == LayoutDirection.Ltr) {
-            anchorBounds.right - popupContentSize.width
-        } else {
-            anchorBounds.left
-        }
-        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
-        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
-        return IntOffset(x.coerceIn(0, maxX), anchorBounds.bottom.coerceIn(0, maxY))
-    }
 }
 
 private val RegisteredCourseDateFormatter = DateTimeFormatter.ofPattern("yy.MM.dd").withZone(ZoneId.systemDefault())

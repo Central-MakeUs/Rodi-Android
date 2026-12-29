@@ -1,0 +1,15 @@
+{
+  "full": {
+    "nickname": "검증-nickname",
+    "available": true,
+    "reason": "검증-reason",
+    "message": "검증-message",
+    "nicknameChangeableAt": "검증-nicknameChangeableAt"
+  },
+  "defaults": {
+    "reason": null,
+    "message": null,
+    "nicknameChangeableAt": null
+  },
+  "nullable": {}
+}

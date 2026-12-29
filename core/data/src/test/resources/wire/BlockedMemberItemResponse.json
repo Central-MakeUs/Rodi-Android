@@ -1,0 +1,11 @@
+{
+  "full": {
+    "memberId": 3000000000,
+    "nickname": "검증-nickname",
+    "blockedAt": "검증-blockedAt"
+  },
+  "defaults": {
+    "nickname": null
+  },
+  "nullable": {}
+}

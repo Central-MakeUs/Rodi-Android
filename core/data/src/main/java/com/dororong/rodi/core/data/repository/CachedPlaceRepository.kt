@@ -140,7 +140,7 @@ class CachedPlaceRepository @Inject constructor(
         val now = clock.millis()
         val generation = detailCacheMutex.withLock {
             detailCache[placeId]
-                ?.takeIf { it.sessionId == sessionId && now - it.cachedAt < DETAIL_CACHE_TTL_MILLIS }
+                ?.takeIf { it.sessionId == sessionId && (now - it.cachedAt) in 0L until DETAIL_CACHE_TTL_MILLIS }
                 ?.let { return it.detail }
             detailGenerations[placeId] ?: 0L
         }

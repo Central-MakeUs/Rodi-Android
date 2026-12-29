@@ -1,0 +1,19 @@
+{
+  "full": {
+    "practiceId": 3000000000,
+    "placeId": 3000000001,
+    "placeName": "검증-placeName",
+    "practiceTypes": [
+      "검증-practiceTypes"
+    ],
+    "status": "검증-status",
+    "visitCount": 8,
+    "lastActivityAt": "검증-lastActivityAt",
+    "hasReview": true,
+    "isDeleted": true
+  },
+  "defaults": {
+    "lastActivityAt": null
+  },
+  "nullable": {}
+}

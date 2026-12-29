@@ -1,0 +1,9 @@
+{
+  "full": {
+    "certifiedDistanceMeters": 3
+  },
+  "defaults": {
+    "certifiedDistanceMeters": null
+  },
+  "nullable": {}
+}

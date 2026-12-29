@@ -1,0 +1,10 @@
+{
+  "full": {
+    "courseId": 3000000000,
+    "name": "검증-name",
+    "approvalStatus": "검증-approvalStatus",
+    "createdAt": "검증-createdAt"
+  },
+  "defaults": {},
+  "nullable": {}
+}

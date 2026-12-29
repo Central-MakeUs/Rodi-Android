@@ -1,0 +1,34 @@
+{
+  "full": {
+    "roadAddress": "검증-roadAddress",
+    "lotAddress": "검증-lotAddress",
+    "managementNo": "검증-managementNo",
+    "parkingType": "검증-parkingType",
+    "capacity": 7,
+    "isFree": true,
+    "feeInfo": {
+      "baseMinutes": 3,
+      "baseFee": 4,
+      "addUnitMinutes": 5,
+      "addUnitFee": 6,
+      "dayTicketHours": 7,
+      "dayTicketFee": 8,
+      "monthlyFee": 9
+    },
+    "operatingHours": {
+      "weekday": "검증-weekday",
+      "saturday": "검증-saturday",
+      "holiday": "검증-holiday"
+    }
+  },
+  "defaults": {
+    "roadAddress": null,
+    "lotAddress": null,
+    "managementNo": null,
+    "parkingType": null,
+    "capacity": null,
+    "feeInfo": null,
+    "operatingHours": null
+  },
+  "nullable": {}
+}

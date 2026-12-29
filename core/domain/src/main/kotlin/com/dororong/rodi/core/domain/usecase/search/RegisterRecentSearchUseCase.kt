@@ -12,8 +12,8 @@ class RegisterRecentSearchUseCase @Inject constructor(
     suspend operator fun invoke(search: RecentSearchRegistration) = runSuspendCatching {
         val normalized = search.copy(keyword = search.keyword.trim())
         require(normalized.keyword.length in 1..100) { "검색어는 1~100자여야 합니다." }
-        require(normalized.type != SearchTargetType.PLACE || normalized.placeId != null) {
-            "장소 검색어에는 placeId가 필요합니다."
+        if (normalized.type == SearchTargetType.PLACE) {
+            requireNotNull(normalized.placeId) { "장소 검색어에는 placeId가 필요합니다." }
         }
         repository.registerRecentSearch(normalized)
     }

@@ -1,0 +1,12 @@
+{
+  "full": {
+    "id": 3000000000,
+    "type": "검증-type",
+    "name": "검증-name",
+    "address": "검증-address",
+    "lat": 36.165,
+    "lng": 36.175
+  },
+  "defaults": {},
+  "nullable": {}
+}

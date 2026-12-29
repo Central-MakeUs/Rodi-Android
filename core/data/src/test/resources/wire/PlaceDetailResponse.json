@@ -1,0 +1,58 @@
+{
+  "full": {
+    "id": 3000000000,
+    "type": "검증-type",
+    "name": "검증-name",
+    "address": "검증-address",
+    "lat": 36.165,
+    "lng": 36.175,
+    "practiceTypes": [
+      "검증-practiceTypes"
+    ],
+    "bookmarkCount": 3000000007,
+    "isBookmarked": true,
+    "course": {
+      "description": "검증-description",
+      "cautions": [
+        "검증-cautions"
+      ],
+      "distanceMeters": 5,
+      "waypoints": [
+        {
+          "type": "검증-type",
+          "sequence": 4,
+          "lat": 36.145,
+          "lng": 36.155,
+          "name": "검증-name"
+        }
+      ]
+    },
+    "parking": {
+      "roadAddress": "검증-roadAddress",
+      "lotAddress": "검증-lotAddress",
+      "managementNo": "검증-managementNo",
+      "parkingType": "검증-parkingType",
+      "capacity": 7,
+      "isFree": true,
+      "feeInfo": {
+        "baseMinutes": 3,
+        "baseFee": 4,
+        "addUnitMinutes": 5,
+        "addUnitFee": 6,
+        "dayTicketHours": 7,
+        "dayTicketFee": 8,
+        "monthlyFee": 9
+      },
+      "operatingHours": {
+        "weekday": "검증-weekday",
+        "saturday": "검증-saturday",
+        "holiday": "검증-holiday"
+      }
+    }
+  },
+  "defaults": {
+    "course": null,
+    "parking": null
+  },
+  "nullable": {}
+}

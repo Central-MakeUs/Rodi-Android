@@ -65,7 +65,7 @@ fun CheckRow(
             ) {
                 Icon(
                     painter = painterResource(CoreUiR.drawable.ic_chevron_right),
-                    contentDescription = "상세 보기",
+                    contentDescription = "$text 상세 보기",
                     tint = RodiTheme.colors.gray500,
                     modifier = Modifier.size(16.dp),
                 )

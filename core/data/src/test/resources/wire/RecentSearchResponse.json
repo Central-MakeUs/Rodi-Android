@@ -1,0 +1,13 @@
+{
+  "full": {
+    "id": 3000000000,
+    "keyword": "검증-keyword",
+    "type": "검증-type",
+    "placeId": 3000000003
+  },
+  "defaults": {
+    "type": null,
+    "placeId": null
+  },
+  "nullable": {}
+}

@@ -74,7 +74,7 @@ class RouteProgressTracker(
             }
         }
 
-        if (bestArcLength == null) {
+        if (bestArcLength == null || bestPerpendicularDistance > scopeRadiusMeters) {
             val previousSampleElapsedRealtimeMillis = lastSampleElapsedRealtimeMillis
             if (previousSampleElapsedRealtimeMillis != null) {
                 val elapsedMillis =

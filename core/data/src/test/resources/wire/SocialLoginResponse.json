@@ -1,0 +1,27 @@
+{
+  "full": {
+    "status": "검증-status",
+    "accessToken": "검증-accessToken",
+    "refreshToken": "검증-refreshToken",
+    "isNewMember": true,
+    "isOnboarded": true,
+    "isCourseTutorialCompleted": true,
+    "nickname": "검증-nickname",
+    "withdrawalRequestedAt": "검증-withdrawalRequestedAt",
+    "recoverableUntil": "검증-recoverableUntil",
+    "reRegisterableAt": "검증-reRegisterableAt"
+  },
+  "defaults": {
+    "accessToken": null,
+    "refreshToken": null,
+    "isNewMember": null,
+    "nickname": null,
+    "withdrawalRequestedAt": null,
+    "recoverableUntil": null,
+    "reRegisterableAt": null
+  },
+  "nullable": {
+    "isOnboarded": null,
+    "isCourseTutorialCompleted": null
+  }
+}

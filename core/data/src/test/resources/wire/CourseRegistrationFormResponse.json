@@ -1,0 +1,46 @@
+{
+  "full": {
+    "maxWaypoints": 3,
+    "sections": {
+      "basicInfo": "검증-basicInfo",
+      "practiceCategory": "검증-practiceCategory",
+      "practiceType": "검증-practiceType",
+      "caution": "검증-caution",
+      "description": "검증-description"
+    },
+    "practiceType": {
+      "maxSelect": 3,
+      "maxSelectExceededMessage": "검증-maxSelectExceededMessage",
+      "categories": [
+        {
+          "code": "검증-code",
+          "label": "검증-label",
+          "order": 5,
+          "practiceTypes": [
+            {
+              "code": "검증-code",
+              "label": "검증-label",
+              "order": 5
+            }
+          ]
+        }
+      ]
+    },
+    "inputs": {
+      "caution": {
+        "required": true,
+        "minLength": 4,
+        "maxLength": 5,
+        "placeholder": "검증-placeholder"
+      },
+      "description": {
+        "required": true,
+        "minLength": 4,
+        "maxLength": 5,
+        "placeholder": "검증-placeholder"
+      }
+    }
+  },
+  "defaults": {},
+  "nullable": {}
+}

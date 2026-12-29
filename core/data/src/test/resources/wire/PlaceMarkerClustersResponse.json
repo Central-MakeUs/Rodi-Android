@@ -1,0 +1,38 @@
+{
+  "full": {
+    "places": [
+      {
+        "id": 3000000000,
+        "type": "검증-type",
+        "name": "검증-name",
+        "address": "검증-address",
+        "lat": 36.165,
+        "lng": 36.175
+      }
+    ],
+    "levels": [
+      {
+        "minLngSpan": 36.125,
+        "maxLngSpan": 36.135,
+        "clusters": [
+          {
+            "lat": 36.125,
+            "lng": 36.135,
+            "count": 5,
+            "bounds": {
+              "swLat": 36.125,
+              "swLng": 36.135,
+              "neLat": 36.145,
+              "neLng": 36.155
+            }
+          }
+        ],
+        "placeIds": [
+          3000000003
+        ]
+      }
+    ]
+  },
+  "defaults": {},
+  "nullable": {}
+}

@@ -518,13 +518,16 @@ class HomeViewModel @Inject constructor(
     private fun toggleBookmark() {
         val place = _uiState.value.selectedPlace ?: return
         if (_uiState.value.isBookmarkUpdating) return
+        _uiState.update { it.copy(isBookmarkUpdating = true) }
         viewModelScope.launch {
-            if (!isLoggedIn()) {
+            val loggedIn = isLoggedIn()
+            if (_uiState.value.selectedPlace?.id != place.id) return@launch
+            if (!loggedIn) {
+                _uiState.update { it.copy(isBookmarkUpdating = false) }
                 requireLogin(PendingHomeAction.ToggleBookmark)
                 return@launch
             }
             val target = !place.isBookmarked
-            _uiState.update { it.copy(isBookmarkUpdating = true) }
             setPlaceBookmarkUseCase(place, target)
                 .onSuccess {
                     _uiState.update { current ->

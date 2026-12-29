@@ -1,0 +1,31 @@
+{
+  "full": {
+    "reviewId": 3000000000,
+    "placeId": 3000000001,
+    "placeName": "검증-placeName",
+    "isRecommended": true,
+    "difficulty": "검증-difficulty",
+    "congestion": "검증-congestion",
+    "practiceMethod": "검증-practiceMethod",
+    "content": "검증-content",
+    "caution": "검증-caution",
+    "isEditable": true,
+    "isHidden": true,
+    "isVerifiedVisit": true,
+    "createdAt": "검증-createdAt",
+    "courseIssues": [
+      "검증-courseIssues"
+    ],
+    "courseIssueDetail": "검증-courseIssueDetail"
+  },
+  "defaults": {
+    "difficulty": null,
+    "congestion": null,
+    "practiceMethod": null,
+    "content": null,
+    "caution": null,
+    "courseIssues": null,
+    "courseIssueDetail": null
+  },
+  "nullable": {}
+}

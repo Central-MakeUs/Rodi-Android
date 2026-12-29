@@ -1,0 +1,22 @@
+{
+  "full": {
+    "maxSelect": 3,
+    "maxSelectExceededMessage": "검증-maxSelectExceededMessage",
+    "categories": [
+      {
+        "code": "검증-code",
+        "label": "검증-label",
+        "order": 5,
+        "practiceTypes": [
+          {
+            "code": "검증-code",
+            "label": "검증-label",
+            "order": 5
+          }
+        ]
+      }
+    ]
+  },
+  "defaults": {},
+  "nullable": {}
+}

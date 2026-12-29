@@ -474,6 +474,279 @@ class CourseReviewViewModelTest {
         )
     }
 
+    private fun firstPageWithCursor(): CourseReviewViewModel {
+        loggedIn()
+        coEvery { getReviewSummary(PLACE_ID, any()) } returns
+            Result.success(summary(level = OnboardingLevel.SEED, total = 4, recommend = 1))
+        coEvery { getPlaceReviews(PLACE_ID, ReviewLevelFilter.Mine, null, 1) } returns
+            Result.success(page(listOf(review(1L))))
+        coEvery { getPlaceReviews(PLACE_ID, ReviewLevelFilter.Of(OnboardingLevel.SEED), null, 10) } returns
+            Result.success(page(listOf(review(1L), review(2L)), hasNext = true, nextCursor = "later"))
+        return viewModel().apply { load(PLACE_ID) }
+    }
+
+    @Test
+    fun `다음 페이지를 받는 중 중복 요청을 합치고 신고 완료 후 늦게 도착한 후기를 숨긴다`() = runTest(dispatcher) {
+        val vm = firstPageWithCursor()
+        advanceUntilIdle()
+        vm.loadInitialReviews()
+        advanceUntilIdle()
+        val delayed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { getPlaceReviews(PLACE_ID, any(), "later", 10) } coAnswers {
+            delayed.await()
+            Result.success(page(listOf(review(1L), review(3L).copy(memberLevel = null))))
+        }
+        vm.loadNextPage()
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isNextPageLoading)
+        vm.loadNextPage()
+        vm.excludeReportedReview(1L)
+        delayed.complete(Unit)
+        advanceUntilIdle()
+        vm.loadNextPage()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { getPlaceReviews(PLACE_ID, any(), "later", 10) }
+        assertTrue(vm.uiState.value.latestReviews.isEmpty())
+        assertEquals(listOf(2L, 3L), vm.uiState.value.reviews.map { it.reviewId })
+        assertEquals(OnboardingLevel.SEED, vm.uiState.value.reviews.last().memberLevel)
+        assertFalse(vm.uiState.value.isNextPageLoading)
+        assertFalse(vm.uiState.value.hasNext)
+    }
+
+    @Test
+    fun `다음 페이지를 받는 중 차단한 작성자의 후기는 이전 요청이 끝나도 다시 나타나지 않는다`() = runTest(dispatcher) {
+        val vm = firstPageWithCursor()
+        advanceUntilIdle()
+        vm.loadInitialReviews()
+        advanceUntilIdle()
+        val delayed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { getPlaceReviews(PLACE_ID, any(), "later", 10) } coAnswers {
+            delayed.await()
+            Result.success(page(listOf(review(3L).copy(memberId = 1L), review(4L))))
+        }
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isNextPageLoading)
+        vm.excludeMemberReviews(1L)
+        assertTrue(vm.uiState.value.latestReviews.isEmpty())
+        assertEquals(listOf(2L), vm.uiState.value.reviews.map { it.reviewId })
+        delayed.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(2L, 4L), vm.uiState.value.reviews.map { it.reviewId })
+    }
+
+    @Test
+    fun `다음 페이지 요청이 실패해도 이전 목록과 커서를 남기고 재시도는 한 번만 반영한다`() = runTest(dispatcher) {
+        val vm = firstPageWithCursor()
+        advanceUntilIdle()
+        vm.loadInitialReviews()
+        advanceUntilIdle()
+        coEvery { getPlaceReviews(PLACE_ID, any(), "later", 10) } returns
+            Result.failure(java.io.IOException("offline"))
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isNextPageLoading)
+        assertEquals("later", vm.uiState.value.nextCursor)
+        assertEquals(listOf(1L, 2L), vm.uiState.value.reviews.map { it.reviewId })
+        coEvery { getPlaceReviews(PLACE_ID, any(), "later", 10) } returns
+            Result.success(page(listOf(review(2L), review(3L))))
+        vm.loadNextPage()
+        advanceUntilIdle()
+        assertEquals(listOf(1L, 2L, 3L), vm.uiState.value.reviews.map { it.reviewId })
+        assertFalse(vm.uiState.value.hasNext)
+    }
+
+    @Test
+    fun `목록에만 있는 후기를 지운 뒤 삭제 완료가 중복되어도 총 개수를 한 번만 줄인다`() = runTest(dispatcher) {
+        val vm = firstPageWithCursor()
+        advanceUntilIdle()
+        vm.loadInitialReviews()
+        advanceUntilIdle()
+        val original = vm.uiState.value.totalCount
+        vm.removeReview(2L)
+        vm.removeReview(2L)
+        vm.removeReview(399L)
+        advanceUntilIdle()
+        assertEquals(original - 1, vm.uiState.value.totalCount)
+        assertEquals(listOf(1L), vm.uiState.value.reviews.map { it.reviewId })
+        assertEquals(listOf(1L), vm.uiState.value.latestReviews.map { it.reviewId })
+    }
+
+
+
+    @Test
+    fun `후기 수정 직후 한 필드만 다른 응답이라도 사용자 입력을 덮지 않고 동기화되면 서버 작성자로 대체한다`() = runTest(dispatcher) {
+        loggedIn()
+        val existing = review(REVIEW_ID, "수정 전").copy(memberId = 912, nickname = "원래작성자")
+        val expected = existing.copy(content = "수정 후", caution = "주의", nickname = "최신작성자")
+        var response = existing
+        coEvery { getReviewSummary(PLACE_ID, any()) } returns Result.success(summary(OnboardingLevel.SEED, 1, 1))
+        coEvery { getPlaceReviews(PLACE_ID, ReviewLevelFilter.Mine, null, 1) } coAnswers {
+            Result.success(page(listOf(response)))
+        }
+        coEvery { getMyPage() } returns Result.success(myPage().copy(nickname = " "))
+        val vm = viewModel()
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        val edit = submission().copy(isEditing = true, draft = submission().draft.copy(content = "수정 후", caution = "주의"))
+        vm.onReviewSubmitted(edit)
+        advanceUntilIdle()
+        for (outdated in listOf(expected.copy(isRecommended = false), expected.copy(difficulty = ReviewDifficulty.HARD),
+            expected.copy(congestion = ReviewCongestion.NORMAL), expected.copy(practiceMethod = PracticeMethod.WITH_COMPANION),
+            expected.copy(content = "수정 전"), expected.copy(caution = "이전 주의사항"))) {
+            response = outdated
+            vm.refresh()
+            advanceUntilIdle()
+            val current = vm.uiState.value.latestReviews.single()
+            assertEquals(existing.memberId, current.memberId)
+            assertEquals(existing.createdAt, current.createdAt)
+            assertEquals(existing.nickname, current.nickname)
+            assertEquals("수정 후", current.content)
+            assertEquals("주의", current.caution)
+            assertEquals(1L, vm.uiState.value.totalCount)
+        }
+        response = expected
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(expected, vm.uiState.value.latestReviews.single())
+    }
+
+    @Test
+    fun `작성자 정보가 늦게 와도 방금 삭제한 후기를 되살리지 않고 남은 다른 후기 수를 유지한다`() = runTest(dispatcher) {
+        loggedIn()
+        coEvery { getReviewSummary(PLACE_ID, any()) } returns Result.success(summary(OnboardingLevel.SEED, 0, 0))
+        coEvery { getPlaceReviews(PLACE_ID, ReviewLevelFilter.Mine, null, 1) } returns Result.success(page(emptyList()))
+        val late = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { getMyPage() } coAnswers { late.await(); Result.success(myPage()) }
+        val vm = viewModel()
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        vm.onReviewSubmitted(submission())
+        vm.onReviewSubmitted(submission().copy(reviewId = 98L))
+        advanceUntilIdle()
+        assertEquals(2L, vm.uiState.value.totalCount)
+        vm.removeReview(REVIEW_ID)
+        late.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(98L), vm.uiState.value.latestReviews.map { it.reviewId })
+        assertEquals(1L, vm.uiState.value.totalCount)
+        assertEquals("초보초보", vm.uiState.value.latestReviews.single().nickname)
+    }
+
+    @Test
+    fun `레벨 변경 후 요약과 첫 후기는 독립적으로 실패하며 이전 레벨의 카드와 통계가 섞이지 않는다`() = runTest(dispatcher) {
+        loggedIn()
+        val vm = viewModel()
+        vm.selectLevel(OnboardingLevel.ROOKIE)
+        vm.loadNextPage()
+        coVerify(exactly = 0) { getReviewSummary(any(), any()) }
+        coEvery { getReviewSummary(PLACE_ID, any()) } returns Result.success(summary(OnboardingLevel.SEED, 3, 2))
+        coEvery { getPlaceReviews(PLACE_ID, ReviewLevelFilter.Mine, null, 1) } returns Result.success(page(listOf(review(1))))
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        val level = OnboardingLevel.ROOKIE
+        val filter = ReviewLevelFilter.Of(level)
+        coEvery { getReviewSummary(PLACE_ID, filter) } returns Result.failure(IllegalStateException())
+        coEvery { getPlaceReviews(PLACE_ID, filter, null, 1) } returns Result.success(page(listOf(review(91).copy(memberLevel = null))))
+        vm.selectLevel(level)
+        advanceUntilIdle()
+        assertEquals(level, vm.uiState.value.latestReviews.single().memberLevel)
+        assertTrue(vm.uiState.value.difficultyCounts.isEmpty())
+        assertTrue(vm.uiState.value.errorMessage != null)
+        val counts = mapOf(ReviewDifficulty.HARD to 3L)
+        coEvery { getReviewSummary(PLACE_ID, filter) } returns Result.success(summary(level, 3, 2, counts))
+        coEvery { getPlaceReviews(PLACE_ID, filter, null, 1) } returns Result.failure(IllegalStateException())
+        vm.selectLevel(level)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.latestReviews.isEmpty())
+        assertEquals(counts, vm.uiState.value.difficultyCounts)
+        assertTrue(vm.uiState.value.errorMessage != null)
+        assertFalse(vm.uiState.value.isLoading)
+    }
+
+
+    @Test
+    fun `내 등급이나 최근 후기 조회가 따로 실패해도 전체 추천과 성공한 정보는 유지한다`() = runTest(dispatcher) {
+        loggedIn()
+        coEvery { getReviewSummary(PLACE_ID, ReviewLevelFilter.All) } returns
+            Result.success(summary(null, 61L, 13L))
+        val counts = mapOf(ReviewDifficulty.EASY to 4L)
+        coEvery { getReviewSummary(PLACE_ID, ReviewLevelFilter.Mine) } returns
+            Result.failure(java.io.IOException()) andThen Result.success(summary(OnboardingLevel.ROOKIE, 4L, 3L, counts))
+        coEvery { getPlaceReviews(PLACE_ID, ReviewLevelFilter.Mine, null, 1) } returns
+            Result.success(page(listOf(review(92)))) andThen Result.failure(java.io.IOException())
+        val vm = viewModel()
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        val first = vm.uiState.value
+        assertEquals(61L, first.totalCount)
+        assertEquals(13L, first.recommendCount)
+        assertEquals(OnboardingLevel.SEED, first.selectedLevel)
+        assertTrue(first.difficultyCounts.isEmpty())
+        assertEquals(listOf(92L), first.latestReviews.map { it.reviewId })
+        assertTrue(!first.errorMessage.isNullOrBlank())
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        val second = vm.uiState.value
+        assertEquals(61L, second.totalCount)
+        assertEquals(13L, second.recommendCount)
+        assertEquals(OnboardingLevel.ROOKIE, second.selectedLevel)
+        assertEquals(counts, second.difficultyCounts)
+        assertTrue(second.latestReviews.isEmpty())
+        assertTrue(!second.errorMessage.isNullOrBlank())
+    }
+
+    @Test
+    fun `세션 확인이 멈춘 동안 같은 장소를 한 번만 읽고 확인 오류 뒤 다시 요청할 수 있다`() = runTest(dispatcher) {
+        val response = kotlinx.coroutines.CompletableDeferred<AuthSession>()
+        coEvery { getAuthSession() } coAnswers { response.await() }
+        val vm = viewModel()
+        vm.loadInitialReviews()
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        vm.load(PLACE_ID)
+        response.completeExceptionally(java.io.IOException())
+        advanceUntilIdle()
+        coVerify(exactly = 1) { getAuthSession() }
+        assertFalse(vm.uiState.value.isLoading)
+        assertTrue(!vm.uiState.value.errorMessage.isNullOrBlank())
+        coEvery { getAuthSession() } returns AuthSession(isLoggedIn = false, hasRecentKakaoLogin = false)
+        vm.load(PLACE_ID)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isGuest)
+        assertEquals(null, vm.uiState.value.errorMessage)
+        coVerify(exactly = 0) { getReviewSummary(any(), any()) }
+    }
+
+    @Test
+    fun `첫 페이지 오류는 요약을 지우지 않고 이전 등급의 느린 결과를 새 등급에 붙이지 않는다`() = runTest(dispatcher) {
+        val vm = firstPageWithCursor()
+        advanceUntilIdle()
+        val filter = ReviewLevelFilter.Of(OnboardingLevel.SEED)
+        coEvery { getPlaceReviews(PLACE_ID, filter, null, 10) } returns Result.failure(java.io.IOException())
+        vm.loadInitialReviews()
+        advanceUntilIdle()
+        assertEquals(4L, vm.uiState.value.totalCount)
+        assertTrue(!vm.uiState.value.errorMessage.isNullOrBlank())
+        val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { getPlaceReviews(PLACE_ID, filter, null, 10) } coAnswers {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { pending.await() }
+            Result.success(page(listOf(review(90))))
+        }
+        val target = ReviewLevelFilter.Of(OnboardingLevel.OWNER)
+        coEvery { getPlaceReviews(PLACE_ID, target, null, any()) } returns Result.success(page(listOf(review(99))))
+        vm.loadInitialReviews()
+        advanceUntilIdle()
+        vm.selectLevelAndLoadReviews(OnboardingLevel.OWNER)
+        advanceUntilIdle()
+        pending.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(OnboardingLevel.OWNER, vm.uiState.value.selectedLevel)
+        assertEquals(listOf(99L), vm.uiState.value.reviews.map { it.reviewId })
+        assertEquals(null, vm.uiState.value.errorMessage)
+    }
+
     private fun summary(
         level: OnboardingLevel?,
         total: Long,

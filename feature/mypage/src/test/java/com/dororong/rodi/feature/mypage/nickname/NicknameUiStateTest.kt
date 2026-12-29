@@ -31,4 +31,16 @@ class NicknameUiStateTest {
         assertFalse(state.copy(nickname = "Rodi_user", validatedNickname = "Rodi_user", normalizedNickname = "Rodi_user").canSave)
     }
 
+    @Test
+    fun `검증을 마친 닉네임은 저장 중에 다시 저장할 수 없다`() {
+        val ready = NicknameUiState(
+            initialNickname = "운전하는_고양이",
+            nickname = "산뜻한_기린",
+            validatedNickname = "산뜻한_기린",
+            normalizedNickname = "산뜻한_기린",
+            isLoading = false,
+        )
+        assertTrue(ready.canSave)
+        assertFalse(ready.copy(isSaving = true).canSave)
+    }
 }

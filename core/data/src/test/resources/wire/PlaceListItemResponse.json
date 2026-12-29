@@ -1,0 +1,27 @@
+{
+  "full": {
+    "id": 3000000000,
+    "type": "검증-type",
+    "name": "검증-name",
+    "address": "검증-address",
+    "lat": 36.165,
+    "lng": 36.175,
+    "distanceFromMe": 3000000006,
+    "practiceTypes": [
+      "검증-practiceTypes"
+    ],
+    "description": "검증-description",
+    "distanceMeters": 12,
+    "capacity": 13,
+    "openTime": "검증-openTime",
+    "isDeleted": true
+  },
+  "defaults": {
+    "distanceFromMe": null,
+    "description": null,
+    "distanceMeters": null,
+    "capacity": null,
+    "openTime": null
+  },
+  "nullable": {}
+}

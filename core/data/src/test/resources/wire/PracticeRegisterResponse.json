@@ -1,0 +1,10 @@
+{
+  "full": {
+    "practiceId": 3000000000,
+    "status": "검증-status",
+    "visitCount": 5,
+    "requiredDistanceMeters": 6
+  },
+  "defaults": {},
+  "nullable": {}
+}

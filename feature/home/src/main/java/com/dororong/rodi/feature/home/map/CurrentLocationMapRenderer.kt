@@ -33,7 +33,7 @@ fun KakaoMap.renderCurrentLocationMarker(
                 .setTransform(TransformMethod.AbsoluteRotation)
                 .setTag(CurrentLocationLabelTag),
         )
-    if (marker.position != location) {
+    if (!marker.position.equals(location)) {
         marker.moveTo(location, CURRENT_LOCATION_MOVE_DURATION_MILLIS)
     }
     heading?.let { marker.rotateTo(it, HEADING_ROTATE_DURATION_MILLIS) }

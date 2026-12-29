@@ -1,0 +1,38 @@
+{
+  "full": {
+    "order": 3,
+    "skippable": true,
+    "title": "검증-title",
+    "description": "검증-description",
+    "questions": [
+      {
+        "code": "검증-code",
+        "order": 4,
+        "type": "검증-type",
+        "required": true,
+        "title": "검증-title",
+        "description": "검증-description",
+        "placeholder": "검증-placeholder",
+        "maxSelect": 10,
+        "maxLength": 11,
+        "showWhen": {
+          "question": "검증-question",
+          "anyOf": [
+            "검증-anyOf"
+          ]
+        },
+        "options": [
+          {
+            "code": "검증-code",
+            "label": "검증-label",
+            "order": 5,
+            "exclusive": true,
+            "skipsFollowUps": true
+          }
+        ]
+      }
+    ]
+  },
+  "defaults": {},
+  "nullable": {}
+}

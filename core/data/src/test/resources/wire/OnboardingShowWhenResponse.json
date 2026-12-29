@@ -1,0 +1,10 @@
+{
+  "full": {
+    "question": "검증-question",
+    "anyOf": [
+      "검증-anyOf"
+    ]
+  },
+  "defaults": {},
+  "nullable": {}
+}

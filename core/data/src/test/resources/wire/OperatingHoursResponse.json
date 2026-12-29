@@ -1,0 +1,13 @@
+{
+  "full": {
+    "weekday": "검증-weekday",
+    "saturday": "검증-saturday",
+    "holiday": "검증-holiday"
+  },
+  "defaults": {
+    "weekday": null,
+    "saturday": null,
+    "holiday": null
+  },
+  "nullable": {}
+}

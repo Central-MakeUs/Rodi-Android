@@ -85,7 +85,7 @@ fun LevelReviewsOverlay(
             lastVisible >= info.totalItemsCount - LoadMoreThreshold
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reviews.size) {
         snapshotFlow { shouldLoadMore }.filter { it }.collect { currentOnLoadNext() }
     }
 

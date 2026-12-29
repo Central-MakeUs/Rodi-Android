@@ -95,6 +95,7 @@ internal class DrivingTrackingService : Service() {
     private var trackingSessionId: String? = null
     @Volatile private var activeSession: DrivingSession? = null
     private var lastStartId = 0
+    private val arrivalCompletionGate = ArrivalCompletionGate()
     @Volatile private var isFinishing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -158,6 +159,7 @@ internal class DrivingTrackingService : Service() {
         // 다른 장소로 바꾸면 이전 세션 종료가 끝나기 전에 새 시작이 도착한다. 새 시작을 버리지 않고 이전 세션을 대체한다.
         if (activeSession != null) requestStop(sessionId = null)
         activeSession = session
+        arrivalCompletionGate.onSessionStarted()
         isFinishing = false
         DrivingNotificationFactory.createChannels(this)
         val notification = DrivingNotificationFactory.ongoing(this, session, 0.0, isLiveUpdateEnabled)
@@ -375,9 +377,13 @@ internal class DrivingTrackingService : Service() {
             status = DrivingSessionStatus.ARRIVED,
         )
         if (activeSession?.id != session.id) return
+        val completion = arrivalCompletionGate.capture(lastStartId)
         activeSession = null
+        cancelTracking(session.id)
         stopForeground(STOP_FOREGROUND_REMOVE)
         val removed = awaitNotificationRemoved(DrivingNotificationFactory.NOTIFICATION_ID)
+        // await 중 새 세션이 시작되면 이전 완료 알림과 stopSelf가 그 세션을 덮으면 안 된다.
+        if (!arrivalCompletionGate.mayFinish(completion, activeSession != null)) return
         // 제거가 끝나지 않았으면 나중에 실행될 제거가 같은 ID의 완료 알림을 지울 수 있어 다른 ID로 게시한다.
         val arrivalNotificationId = if (removed) {
             DrivingNotificationFactory.NOTIFICATION_ID
@@ -388,8 +394,7 @@ internal class DrivingTrackingService : Service() {
             arrivalNotificationId,
             DrivingNotificationFactory.arrival(this, arrivedSession),
         )
-        cancelTracking(session.id)
-        stopSelf(lastStartId)
+        stopSelf(completion.startId)
     }
 
     /**

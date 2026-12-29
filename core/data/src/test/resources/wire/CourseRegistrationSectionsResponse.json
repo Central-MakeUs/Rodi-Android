@@ -1,0 +1,11 @@
+{
+  "full": {
+    "basicInfo": "검증-basicInfo",
+    "practiceCategory": "검증-practiceCategory",
+    "practiceType": "검증-practiceType",
+    "caution": "검증-caution",
+    "description": "검증-description"
+  },
+  "defaults": {},
+  "nullable": {}
+}

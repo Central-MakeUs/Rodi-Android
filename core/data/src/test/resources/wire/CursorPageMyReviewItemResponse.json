@@ -1,0 +1,24 @@
+{
+  "full": {
+    "items": [
+      {
+        "reviewId": 3000000000,
+        "placeId": 3000000001,
+        "placeName": "검증-placeName",
+        "content": "검증-content",
+        "isEditable": true,
+        "isHidden": true,
+        "isVerifiedVisit": true,
+        "createdAt": "검증-createdAt"
+      }
+    ],
+    "hasNext": true,
+    "nextCursor": "검증-nextCursor",
+    "totalCount": 3000000003
+  },
+  "defaults": {
+    "nextCursor": null,
+    "totalCount": null
+  },
+  "nullable": {}
+}

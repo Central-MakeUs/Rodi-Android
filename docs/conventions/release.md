@@ -7,13 +7,15 @@
 > 이 문서는 `release.yml`과 과거 릴리스에서 **역추적해 정본화한 것이다(2026-09-16).**
 > 그전에는 관례가 문서로 없어서 세션마다 형식을 다시 추측했다.
 
-## 릴리스는 태그 push 하나로 끝난다
+## 태그를 푸시하면 GitHub Release가 생성된다
 
-`v*.*.*` 태그를 push하면 `release.yml`이 전부 한다 — 버전 검증 → `test lint assembleRelease
-bundleRelease` → `apksigner`/`jarsigner` 서명 검증 → GitHub Release 생성(APK·AAB 첨부,
-릴리스 노트 자동 생성). 20~40분 걸린다.
+`v*.*.*` 태그를 푸시하면 `release.yml`이 버전을 검증하고 테스트·린트·빌드와
+APK·AAB 서명 검사를 거쳐 두 파일을 GitHub Release에 첨부한다. 사전 출시 표시도
+워크플로가 정한다. 게시 후에는 같은 빌드의 Crashlytics 매핑 전송 결과를 확인한다.
 
-**손으로 하지 않는 것**: 릴리스 생성, 파일 첨부, prerelease 표시. 워크플로가 이미 한다.
+**릴리스 본문은 담당자가 직접 작성한다.** `generate_release_notes: false`이므로
+아래 본문 형식에 맞춰 문구를 준비하고 게시된 버전과 본문을 확인한다.
+GitHub 게시 결과와 Google Play의 버전·트랙·배포 상태는 따로 확인한다.
 
 **정본**: `.github/workflows/release.yml` — 앵커 `softprops/action-gh-release`
 
@@ -151,3 +153,31 @@ jarsigner -verify /tmp/rel/app-release.aab
 
 보는 것: `package`·`versionCode`·`versionName`이 태그와 맞는지, 서명 인증서 SHA-256이
 **직전 릴리스와 같은지**. 키가 다르면 Play Console이 업로드를 거부한다.
+
+## CI 및 출시 보고서 확인
+
+실행 기록을 요약할 때는 이미 확보한 JSON만 사용한다. 아래 명령은 파일을 읽고 결과를 출력한다.
+
+```bash
+python3 -I -B .github/scripts/delivery_report.py ci attempts.json
+python3 -I -B .github/scripts/delivery_report.py play release-state.json
+```
+
+- CI 입력은 저장소별 `repo, run_id, attempts[]` 객체의 배열이다. 시도마다
+  `run_attempt, run_started_at, head_sha, conclusion, total_count, jobs[]`를 포함한다.
+  각 작업은 `id, name, conclusion, started_at, completed_at, steps`를 갖는다.
+  steps는 순서대로 `[number, started_at, completed_at, conclusion]`을 담은 배열이다.
+  첫 시도부터 누락 없이 수집하고 모든 시각에 시간대를 붙인다.
+- 앞선 시도와 이름·시각·결과·단계가 일치하고 이번 시도 전에 끝난 작업만 중복에서 제외한다.
+  `job_seconds`는 병렬 작업을 합산한 관찰값이다. 대기 시간·청구액·절감액은 별도 확인한다.
+- GitHub Release, 서명 확인, 매핑 전송과 Play 상태를 각각 기록한다.
+  Play 입력은 `target`에 package, track, versionCode(정수)를 지정한다. 증거가 없으면 이 필드만 준다.
+  이미 확인된 같은 관측 시점의 자료가 있으면 `asOf`(시간대 포함), `summary`, `trackSnapshot`을 추가한다.
+  summary는 releases의 단일 ReleaseSummary로, trackSnapshot은 확정된 트랙의 releases를 담는다.
+  두 객체에 package, track, observedAt을 붙이고, 반영이 확인된 스냅샷에만 committed를 true로 둔다.
+  원본 관측 시각을 인위적으로 맞추지 않는다. 편집 중인 내용은 증거로 쓰지 않는다.
+- [PUBLISHED](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases)만으로
+  전면 배포를 보고하지 않는다. 해당 버전의 확정된 [트랙 상태](https://developers.google.com/android-publisher/api-ref/rest/v3/edits.tracks)가
+  completed일 때만 해당 관측 시점의 TRACK_COMPLETED로 기록한다. 사용자 전체의 설치나 현재 상태를 보장하지 않는다.
+- 종료값 0은 CI 집계 성공 또는 해당 트랙 완료 확인, 2는 입력 오류, 3은 배포 완료 미확인이다.
+  이 보고서는 수동 점검에만 사용한다. 기존 검사와 배포 절차는 유지한다.
