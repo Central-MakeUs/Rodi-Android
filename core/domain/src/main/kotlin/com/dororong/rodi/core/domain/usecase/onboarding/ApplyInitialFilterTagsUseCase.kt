@@ -12,11 +12,9 @@ class ApplyInitialFilterTagsUseCase @Inject constructor(
     private val onboardingRepository: OnboardingRepository,
     private val memberRepository: MemberRepository,
 ) {
-    suspend operator fun invoke(level: OnboardingLevel): Result<Unit> {
-        if (onboardingRepository.isInitialFilterTagsApplied.first()) return Result.success(Unit)
-        return runSuspendCatching {
-            memberRepository.updateSortTags(level.initialFilterTags.toList())
-            onboardingRepository.markInitialFilterTagsApplied()
-        }
+    suspend operator fun invoke(level: OnboardingLevel): Result<Unit> = runSuspendCatching {
+        if (onboardingRepository.isInitialFilterTagsApplied.first()) return@runSuspendCatching
+        memberRepository.updateSortTags(level.initialFilterTags.toList())
+        onboardingRepository.markInitialFilterTagsApplied()
     }
 }
