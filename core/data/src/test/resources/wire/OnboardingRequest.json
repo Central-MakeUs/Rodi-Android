@@ -1,0 +1,27 @@
+{
+  "full": {
+    "drivingPeriod": "검증-drivingPeriod",
+    "recentFrequency": "검증-recentFrequency",
+    "roadExperiences": [
+      "검증-roadExperiences"
+    ],
+    "soloDrivingRange": "검증-soloDrivingRange",
+    "soloParkingLevel": "검증-soloParkingLevel",
+    "level": "검증-level",
+    "practiceTypes": [
+      "검증-practiceTypes"
+    ],
+    "carType": "검증-carType",
+    "drivingGoal": "검증-drivingGoal"
+  },
+  "defaults": {
+    "recentFrequency": null,
+    "roadExperiences": null,
+    "soloDrivingRange": null,
+    "soloParkingLevel": null,
+    "practiceTypes": [],
+    "carType": null,
+    "drivingGoal": null
+  },
+  "nullable": {}
+}

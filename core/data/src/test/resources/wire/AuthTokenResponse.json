@@ -1,0 +1,10 @@
+{
+  "full": {
+    "accessToken": "검증-accessToken",
+    "refreshToken": "검증-refreshToken",
+    "isNewMember": true,
+    "isCourseTutorialCompleted": true
+  },
+  "defaults": {},
+  "nullable": {}
+}

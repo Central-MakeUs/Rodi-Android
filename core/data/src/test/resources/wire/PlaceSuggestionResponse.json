@@ -1,0 +1,9 @@
+{
+  "full": {
+    "placeId": 3000000000,
+    "name": "검증-name",
+    "region": "검증-region"
+  },
+  "defaults": {},
+  "nullable": {}
+}

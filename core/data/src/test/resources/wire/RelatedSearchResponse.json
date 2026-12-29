@@ -1,0 +1,21 @@
+{
+  "full": {
+    "regions": [
+      "검증-regions"
+    ],
+    "places": {
+      "items": [
+        {
+          "placeId": 3000000000,
+          "name": "검증-name",
+          "region": "검증-region"
+        }
+      ],
+      "hasNext": true,
+      "nextCursor": "검증-nextCursor",
+      "totalCount": 3000000003
+    }
+  },
+  "defaults": {},
+  "nullable": {}
+}

@@ -1,0 +1,12 @@
+{
+  "full": {
+    "courseIssues": [
+      "검증-courseIssues"
+    ],
+    "detail": "검증-detail"
+  },
+  "defaults": {
+    "detail": null
+  },
+  "nullable": {}
+}

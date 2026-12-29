@@ -1,0 +1,19 @@
+{
+  "full": {
+    "level": "검증-level",
+    "levelReviewCount": 3000000001,
+    "totalReviewCount": 3000000002,
+    "recommendCount": 3000000003,
+    "notRecommendCount": 3000000004,
+    "difficultyCounts": {
+      "A": 3000000002
+    },
+    "levelCounts": {
+      "A": 3000000002
+    }
+  },
+  "defaults": {
+    "level": null
+  },
+  "nullable": {}
+}

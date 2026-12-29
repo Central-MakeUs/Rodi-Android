@@ -1,0 +1,15 @@
+{
+  "full": {
+    "lat": 36.125,
+    "lng": 36.135,
+    "count": 5,
+    "bounds": {
+      "swLat": 36.125,
+      "swLng": 36.135,
+      "neLat": 36.145,
+      "neLng": 36.155
+    }
+  },
+  "defaults": {},
+  "nullable": {}
+}

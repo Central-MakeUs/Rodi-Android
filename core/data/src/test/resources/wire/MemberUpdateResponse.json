@@ -1,0 +1,11 @@
+{
+  "full": {
+    "nickname": "검증-nickname",
+    "nicknameChangeableAt": "검증-nicknameChangeableAt"
+  },
+  "defaults": {
+    "nickname": null,
+    "nicknameChangeableAt": null
+  },
+  "nullable": {}
+}

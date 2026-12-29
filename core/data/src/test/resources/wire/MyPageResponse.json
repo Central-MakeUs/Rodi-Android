@@ -1,0 +1,23 @@
+{
+  "full": {
+    "nickname": "검증-nickname",
+    "level": "검증-level",
+    "recommendationTags": [
+      "검증-recommendationTags"
+    ],
+    "drivingGoal": "검증-drivingGoal",
+    "savedPlaceCount": 3000000004,
+    "levelProgress": {
+      "totalDistanceKm": 36.125,
+      "currentLevelStartKm": 36.135,
+      "nextLevelKm": 36.145,
+      "progressPercent": 6
+    },
+    "nicknameChangeableAt": "검증-nicknameChangeableAt"
+  },
+  "defaults": {
+    "drivingGoal": null,
+    "nicknameChangeableAt": null
+  },
+  "nullable": {}
+}

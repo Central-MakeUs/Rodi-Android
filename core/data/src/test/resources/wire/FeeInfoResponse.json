@@ -1,0 +1,21 @@
+{
+  "full": {
+    "baseMinutes": 3,
+    "baseFee": 4,
+    "addUnitMinutes": 5,
+    "addUnitFee": 6,
+    "dayTicketHours": 7,
+    "dayTicketFee": 8,
+    "monthlyFee": 9
+  },
+  "defaults": {
+    "baseMinutes": null,
+    "baseFee": null,
+    "addUnitMinutes": null,
+    "addUnitFee": null,
+    "dayTicketHours": null,
+    "dayTicketFee": null,
+    "monthlyFee": null
+  },
+  "nullable": {}
+}

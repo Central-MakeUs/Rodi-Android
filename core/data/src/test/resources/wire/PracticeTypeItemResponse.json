@@ -1,0 +1,9 @@
+{
+  "full": {
+    "code": "검증-code",
+    "label": "검증-label",
+    "order": 5
+  },
+  "defaults": {},
+  "nullable": {}
+}

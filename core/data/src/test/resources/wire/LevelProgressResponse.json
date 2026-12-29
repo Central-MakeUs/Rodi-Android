@@ -1,0 +1,12 @@
+{
+  "full": {
+    "totalDistanceKm": 36.125,
+    "currentLevelStartKm": 36.135,
+    "nextLevelKm": 36.145,
+    "progressPercent": 6
+  },
+  "defaults": {
+    "nextLevelKm": null
+  },
+  "nullable": {}
+}

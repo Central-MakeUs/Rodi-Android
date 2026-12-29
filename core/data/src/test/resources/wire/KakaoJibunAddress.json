@@ -1,0 +1,9 @@
+{
+  "full": {
+    "address_name": "검증-addressName"
+  },
+  "defaults": {
+    "address_name": ""
+  },
+  "nullable": {}
+}

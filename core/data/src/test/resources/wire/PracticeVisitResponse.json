@@ -1,0 +1,15 @@
+{
+  "full": {
+    "visitCount": 3,
+    "addedCertifiedDistanceMeters": 4,
+    "requiredDistanceMeters": 5,
+    "isCertifiedNow": true,
+    "totalDistanceKm": 36.165,
+    "levelUp": true,
+    "newLevel": "검증-newLevel"
+  },
+  "defaults": {
+    "newLevel": null
+  },
+  "nullable": {}
+}

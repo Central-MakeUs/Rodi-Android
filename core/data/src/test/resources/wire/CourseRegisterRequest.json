@@ -1,0 +1,22 @@
+{
+  "full": {
+    "name": "검증-name",
+    "address": "검증-address",
+    "distanceMeters": 5,
+    "waypoints": [
+      {
+        "type": "검증-type",
+        "lat": 36.135,
+        "lng": 36.145,
+        "name": "검증-name"
+      }
+    ],
+    "practiceTypes": [
+      "검증-practiceTypes"
+    ],
+    "description": "검증-description",
+    "caution": "검증-caution"
+  },
+  "defaults": {},
+  "nullable": {}
+}

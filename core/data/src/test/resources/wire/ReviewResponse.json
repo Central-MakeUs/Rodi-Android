@@ -1,0 +1,20 @@
+{
+  "full": {
+    "reviewId": 3000000000,
+    "memberId": 3000000001,
+    "nickname": "검증-nickname",
+    "practiceMethod": "검증-practiceMethod",
+    "content": "검증-content",
+    "isMine": true,
+    "isEditable": true,
+    "isHidden": true,
+    "isVerifiedVisit": true,
+    "createdAt": "검증-createdAt"
+  },
+  "defaults": {
+    "nickname": null,
+    "practiceMethod": null,
+    "content": null
+  },
+  "nullable": {}
+}

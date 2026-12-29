@@ -1,0 +1,15 @@
+{
+  "full": {
+    "id": "검증-id",
+    "place_name": "검증-placeName",
+    "address_name": "검증-addressName",
+    "road_address_name": "검증-roadAddressName",
+    "x": "검증-x",
+    "y": "검증-y"
+  },
+  "defaults": {
+    "address_name": "",
+    "road_address_name": ""
+  },
+  "nullable": {}
+}

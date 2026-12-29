@@ -1,0 +1,15 @@
+{
+  "full": {
+    "address": {
+      "address_name": "검증-addressName"
+    },
+    "road_address": {
+      "address_name": "검증-addressName"
+    }
+  },
+  "defaults": {
+    "address": null,
+    "road_address": null
+  },
+  "nullable": {}
+}

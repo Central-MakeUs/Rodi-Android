@@ -1,0 +1,16 @@
+{
+  "full": {
+    "reviewId": 3000000000,
+    "placeId": 3000000001,
+    "placeName": "검증-placeName",
+    "content": "검증-content",
+    "isEditable": true,
+    "isHidden": true,
+    "isVerifiedVisit": true,
+    "createdAt": "검증-createdAt"
+  },
+  "defaults": {
+    "content": null
+  },
+  "nullable": {}
+}

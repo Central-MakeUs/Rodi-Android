@@ -1,0 +1,21 @@
+{
+  "full": {
+    "code": "검증-code",
+    "title": "검증-title",
+    "options": [
+      {
+        "code": "검증-code",
+        "label": "검증-label",
+        "order": 5,
+        "requiresTextInput": true,
+        "textInputPlaceholder": "검증-textInputPlaceholder",
+        "textInputMaxLength": 8
+      }
+    ]
+  },
+  "defaults": {
+    "title": null,
+    "options": null
+  },
+  "nullable": {}
+}

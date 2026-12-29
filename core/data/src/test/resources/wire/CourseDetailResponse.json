@@ -1,0 +1,20 @@
+{
+  "full": {
+    "description": "검증-description",
+    "cautions": [
+      "검증-cautions"
+    ],
+    "distanceMeters": 5,
+    "waypoints": [
+      {
+        "type": "검증-type",
+        "sequence": 4,
+        "lat": 36.145,
+        "lng": 36.155,
+        "name": "검증-name"
+      }
+    ]
+  },
+  "defaults": {},
+  "nullable": {}
+}
